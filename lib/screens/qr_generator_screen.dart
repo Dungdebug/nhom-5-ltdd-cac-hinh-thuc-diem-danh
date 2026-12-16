@@ -1,10 +1,9 @@
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import '../models/qr_session.dart';
 import '../models/user_account.dart';
-import '../services/scanner_service.dart';
 
 class QrGeneratorScreen extends StatefulWidget {
   final UserAccount currentUser;
@@ -20,7 +19,6 @@ class _QrGeneratorScreenState extends State<QrGeneratorScreen> {
     text: 'Điểm danh chấm công hôm nay',
   );
   int _validMinutes = 60;
-  bool _isEmployeeCardMode = false;
   late QrSession _currentSession;
 
   @override
@@ -55,9 +53,7 @@ class _QrGeneratorScreenState extends State<QrGeneratorScreen> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final payload = _isEmployeeCardMode
-        ? ScannerService.buildEmployeeCardPayload(widget.currentUser.studentCode)
-        : _currentSession.toQrPayload();
+    final payload = _currentSession.toQrPayload();
     final timeFormat = DateFormat('HH:mm dd/MM/yyyy');
 
     return Scaffold(
@@ -67,87 +63,60 @@ class _QrGeneratorScreenState extends State<QrGeneratorScreen> {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          SegmentedButton<bool>(
-            segments: const [
-              ButtonSegment<bool>(
-                value: false,
-                icon: Icon(Icons.event_available),
-                label: Text('QR Phiên điểm danh'),
+          Text(
+            'App tự tạo mã QR riêng. Bạn có thể mở màn hình này trên một máy khác để quét, hoặc chụp màn hình để quét từ thư viện.',
+            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                  color: colorScheme.onSurfaceVariant,
+                ),
+          ),
+          const SizedBox(height: 16),
+          TextField(
+            controller: _titleController,
+            decoration: const InputDecoration(
+              labelText: 'Nhập',
+              prefixIcon: Icon(Icons.class_outlined),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              const Text('Hiệu lực: '),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('15 phút'),
+                selected: _validMinutes == 15,
+                onSelected: (_) {
+                  setState(() => _validMinutes = 15);
+                  _generateNewQr();
+                },
               ),
-              ButtonSegment<bool>(
-                value: true,
-                icon: Icon(Icons.badge_outlined),
-                label: Text('QR Thẻ NV / SV'),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('60 phút'),
+                selected: _validMinutes == 60,
+                onSelected: (_) {
+                  setState(() => _validMinutes = 60);
+                  _generateNewQr();
+                },
+              ),
+              const SizedBox(width: 8),
+              ChoiceChip(
+                label: const Text('24 giờ'),
+                selected: _validMinutes == 1440,
+                onSelected: (_) {
+                  setState(() => _validMinutes = 1440);
+                  _generateNewQr();
+                },
               ),
             ],
-            selected: {_isEmployeeCardMode},
-            onSelectionChanged: (s) {
-              setState(() => _isEmployeeCardMode = s.first);
-            },
           ),
-          const SizedBox(height: 14),
-          if (!_isEmployeeCardMode) ...[
-            Text(
-              'Dùng cho Quản lý/Giảng viên phát mã phiên điểm danh. Có thể quét trực tiếp từ máy khác hoặc lưu ảnh quét từ thư viện.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-            ),
-            const SizedBox(height: 14),
-            TextField(
-              controller: _titleController,
-              decoration: const InputDecoration(
-                labelText: 'Tên buổi / ca điểm danh',
-                prefixIcon: Icon(Icons.class_outlined),
-                border: OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                const Text('Hiệu lực: '),
-                ChoiceChip(
-                  label: const Text('15 phút'),
-                  selected: _validMinutes == 15,
-                  onSelected: (_) {
-                    setState(() => _validMinutes = 15);
-                    _generateNewQr();
-                  },
-                ),
-                ChoiceChip(
-                  label: const Text('60 phút'),
-                  selected: _validMinutes == 60,
-                  onSelected: (_) {
-                    setState(() => _validMinutes = 60);
-                    _generateNewQr();
-                  },
-                ),
-                ChoiceChip(
-                  label: const Text('24 giờ'),
-                  selected: _validMinutes == 1440,
-                  onSelected: (_) {
-                    setState(() => _validMinutes = 1440);
-                    _generateNewQr();
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: _generateNewQr,
-              icon: const Icon(Icons.refresh),
-              label: const Text('Tạo mã QR phiên mới'),
-            ),
-          ] else ...[
-            Text(
-              'Mã QR thẻ định danh cá nhân (Điểm nối 1). Khi máy chấm công quét mã này, hệ thống sẽ tự tra cứu Local Cache để mở Face AI hoặc PIN 4 số.',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    color: colorScheme.onSurfaceVariant,
-                  ),
-            ),
-          ],
+          const SizedBox(height: 16),
+          FilledButton.icon(
+            onPressed: _generateNewQr,
+            icon: const Icon(Icons.refresh),
+            label: const Text('Tạo mã QR mới'),
+          ),
           const SizedBox(height: 20),
           Card(
             elevation: 2,
@@ -160,9 +129,7 @@ class _QrGeneratorScreenState extends State<QrGeneratorScreen> {
               child: Column(
                 children: [
                   Text(
-                    _isEmployeeCardMode
-                        ? widget.currentUser.fullName
-                        : _currentSession.title,
+                    _currentSession.title,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       fontSize: 18,
@@ -172,9 +139,7 @@ class _QrGeneratorScreenState extends State<QrGeneratorScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    _isEmployeeCardMode
-                        ? 'Mã thẻ: ${widget.currentUser.studentCode} • ${widget.currentUser.role}'
-                        : 'Mã phiên: ${_currentSession.sessionId}',
+                    'Mã phiên: ${_currentSession.sessionId}',
                     style: const TextStyle(
                       color: Colors.black54,
                       fontWeight: FontWeight.w500,
@@ -199,9 +164,7 @@ class _QrGeneratorScreenState extends State<QrGeneratorScreen> {
                       borderRadius: BorderRadius.circular(10),
                     ),
                     child: Text(
-                      _isEmployeeCardMode
-                          ? 'Payload: $payload'
-                          : 'Hết hạn: ${timeFormat.format(_currentSession.expiresAt)}',
+                      'Hết hạn: ${timeFormat.format(_currentSession.expiresAt)}',
                       style: const TextStyle(
                         color: Colors.green,
                         fontWeight: FontWeight.w600,

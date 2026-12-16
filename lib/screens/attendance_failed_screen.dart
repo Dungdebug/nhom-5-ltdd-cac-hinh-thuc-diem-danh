@@ -10,7 +10,6 @@ class AttendanceFailedScreen extends StatelessWidget {
   final QrSession session;
   final String reason;
   final String? capturedPhotoPath;
-  final VoidCallback? onSwitchToPin;
 
   const AttendanceFailedScreen({
     super.key,
@@ -18,7 +17,6 @@ class AttendanceFailedScreen extends StatelessWidget {
     required this.session,
     required this.reason,
     this.capturedPhotoPath,
-    this.onSwitchToPin,
   });
 
   @override
@@ -41,7 +39,7 @@ class AttendanceFailedScreen extends StatelessWidget {
           ),
           const SizedBox(height: 14),
           Text(
-            'XÁC THỰC KHUÔN MẶT THẤT BẠI!',
+            'ĐIỂM DANH THẤT BẠI!',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.bold,
@@ -83,7 +81,7 @@ class AttendanceFailedScreen extends StatelessWidget {
                   const Divider(),
                   _infoRow('Mã phiên QR', session.sessionId),
                   const Divider(),
-                  _infoRow('Trạng thái', 'Chưa ghi nhận điểm danh'),
+                  _infoRow('Trạng thái', 'Không ghi nhận điểm danh'),
                 ],
               ),
             ),
@@ -100,24 +98,21 @@ class AttendanceFailedScreen extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 24),
-          if (onSwitchToPin != null) ...[
-            FilledButton.icon(
-              onPressed: onSwitchToPin,
-              icon: const Icon(Icons.dialpad_rounded),
-              label: const Text('Chuyển sang xác thực Mã PIN 4 số'),
-              style: FilledButton.styleFrom(
-                backgroundColor: Colors.amber.shade800,
-                padding: const EdgeInsets.symmetric(vertical: 15),
-              ),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(context).pop(true),
+            icon: const Icon(Icons.pin_outlined),
+            label: const Text('Xác thực bằng mã 4 số từ Quản lý'),
+            style: FilledButton.styleFrom(
+              padding: const EdgeInsets.symmetric(vertical: 15),
             ),
-            const SizedBox(height: 10),
-          ],
+          ),
+          const SizedBox(height: 10),
           OutlinedButton.icon(
-            onPressed: () => Navigator.of(context).pop(),
+            onPressed: () => Navigator.of(context).pop(false),
             icon: const Icon(Icons.home_outlined),
             label: const Text('Quay về trang chủ'),
             style: OutlinedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 14),
+              padding: const EdgeInsets.symmetric(vertical: 15),
             ),
           ),
         ],

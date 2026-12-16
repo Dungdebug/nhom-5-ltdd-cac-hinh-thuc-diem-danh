@@ -4,6 +4,7 @@ import 'models/user_account.dart';
 import 'screens/home_screen.dart';
 import 'screens/login_screen.dart';
 import 'services/auth_storage_service.dart';
+import 'services/otp_verification_service.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -38,6 +39,7 @@ class _DiemDanhAppState extends State<DiemDanhApp> {
   }
 
   Future<void> _handleLogout() async {
+    await OtpVerificationService.instance.stopManagerStation();
     await _storage.logout();
     if (!mounted) return;
     setState(() {

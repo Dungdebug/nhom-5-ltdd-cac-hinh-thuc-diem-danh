@@ -21,6 +21,19 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
   bool _isLoading = false;
   String? _errorMessage;
+  List<UserAccount> _quickAccounts = AuthStorageService.defaultSeedAccounts;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadAccounts();
+  }
+
+  Future<void> _loadAccounts() async {
+    final list = await _storage.getAllAccounts();
+    if (!mounted) return;
+    setState(() => _quickAccounts = list);
+  }
 
   @override
   void dispose() {
@@ -37,7 +50,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _errorMessage = null;
     });
 
-    final result = await _storage.loginDetailed(
+    final result = await _storage.loginWithStatus(
       _usernameController.text,
       _passwordController.text,
     );
@@ -48,7 +61,7 @@ class _LoginScreenState extends State<LoginScreen> {
       _isLoading = false;
     });
 
-    if (!result.isSuccess) {
+    if (result.user == null) {
       setState(() {
         _errorMessage =
             result.errorMessage ?? 'Sai tên đăng nhập hoặc mật khẩu!';
@@ -70,7 +83,6 @@ class _LoginScreenState extends State<LoginScreen> {
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final demoAccounts = AuthStorageService.demoAccounts;
 
     return Scaffold(
       body: SafeArea(
@@ -97,13 +109,13 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Hệ thống Chấm công Đa lớp (Admin • Quản lý • Nhân sự)',
+                    'Đăng nhập để điểm danh với Google ML Kit',
                     textAlign: TextAlign.center,
                     style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                           color: colorScheme.onSurfaceVariant,
                         ),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 28),
                   Card(
                     elevation: 0,
                     color: colorScheme.surfaceContainerLow,
@@ -123,7 +135,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               textInputAction: TextInputAction.next,
                               decoration: const InputDecoration(
                                 labelText: 'Tên đăng nhập',
-                                hintText: 'admin, quanly, nv005, cn001, hs001',
+                                hintText: 'Ví dụ: sv001',
                                 prefixIcon: Icon(Icons.person_outline),
                                 border: OutlineInputBorder(),
                               ),
@@ -160,18 +172,11 @@ class _LoginScreenState extends State<LoginScreen> {
                             ),
                             if (_errorMessage != null) ...[
                               const SizedBox(height: 12),
-                              Container(
-                                padding: const EdgeInsets.all(10),
-                                decoration: BoxDecoration(
-                                  color: colorScheme.errorContainer,
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: Text(
-                                  _errorMessage!,
-                                  style: TextStyle(
-                                    color: colorScheme.onErrorContainer,
-                                    fontWeight: FontWeight.w600,
-                                  ),
+                              Text(
+                                _errorMessage!,
+                                style: TextStyle(
+                                  color: colorScheme.error,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ],
@@ -202,8 +207,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color:
-                          colorScheme.primaryContainer.withValues(alpha: 0.45),
+                      color: colorScheme.primaryContainer.withValues(alpha: 0.45),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
                         color: colorScheme.primary.withValues(alpha: 0.25),
@@ -235,32 +239,27 @@ class _LoginScreenState extends State<LoginScreen> {
                         Wrap(
                           spacing: 8,
                           runSpacing: 8,
-                          children: demoAccounts.map((acc) {
+                          children: _quickAccounts.map((acc) {
                             return ActionChip(
                               avatar: Icon(
-                                acc.isAdmin
-                                    ? Icons.shield
-                                    : (acc.isManager
-                                        ? Icons.manage_accounts
-                                        : Icons.account_circle),
+                                acc.isLocked
+                                    ? Icons.lock
+                                    : Icons.account_circle,
                                 size: 18,
-                                color: acc.isAdmin
-                                    ? Colors.deepPurple
-                                    : (acc.isManager ? Colors.indigo : null),
                               ),
                               label: Text('${acc.username} / ${acc.password}'),
                               onPressed: () => _fillDemoAccount(acc),
                             );
                           }).toList(),
                         ),
-                        const SizedBox(height: 10),
+                        const SizedBox(height: 8),
                         Text(
-                          '• admin: Quản trị toàn bộ tài khoản (thêm, sửa, xóa, khóa/mở)\n'
-                          '• quanly: Quản lý bảng công Ra/Vào & xem mã 4 số cấp cho nhân sự\n'
-                          '• nv005 (Nhân viên), cn001 (Công nhân), hs001 (Học sinh), sv001 (Sinh viên)',
+                          _quickAccounts
+                              .map((acc) =>
+                                  '• ${acc.username}: ${acc.fullName} (${acc.role})${acc.isLocked ? " [ĐÃ KHÓA]" : ""}')
+                              .join('\n'),
                           style: Theme.of(context).textTheme.bodySmall?.copyWith(
                                 color: colorScheme.onSurfaceVariant,
-                                height: 1.4,
                               ),
                         ),
                       ],

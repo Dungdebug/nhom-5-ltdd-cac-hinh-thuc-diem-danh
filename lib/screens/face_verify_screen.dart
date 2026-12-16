@@ -1,12 +1,10 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:camera/camera.dart';
-import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:permission_handler/permission_handler.dart';
 
-import '../services/face_auth_service.dart';
 import '../services/face_recognition_service.dart';
 import '../services/mlkit_helper.dart';
 
@@ -14,19 +12,15 @@ class FaceVerifyResult {
   final String photoPath;
   final List<double>? faceSignature;
   final bool matched;
-  final double confidenceScore;
   final String? failureReason;
-  final bool fallbackToPinRequested;
-  final int failedAttempts;
+  final bool switchToOtp;
 
   const FaceVerifyResult({
     required this.photoPath,
     this.faceSignature,
     this.matched = true,
-    this.confidenceScore = 1.0,
     this.failureReason,
-    this.fallbackToPinRequested = false,
-    this.failedAttempts = 0,
+    this.switchToOtp = false,
   });
 }
 
@@ -34,18 +28,12 @@ class FaceVerifyScreen extends StatefulWidget {
   final bool isRegistration;
   final String title;
   final List<double>? expectedSignature;
-  final bool allowPinFallback;
-  final int maxRetriesBeforePin;
-  final int fallbackTimeoutSeconds;
 
   const FaceVerifyScreen({
     super.key,
     required this.isRegistration,
     required this.title,
     this.expectedSignature,
-    this.allowPinFallback = false,
-    this.maxRetriesBeforePin = 3,
-    this.fallbackTimeoutSeconds = 5,
   });
 
   @override
@@ -66,18 +54,11 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
 
   CameraController? _cameraController;
   CameraDescription? _cameraDescription;
-  Timer? _fallbackTimer;
-
   bool _isBusy = false;
   bool _isCapturing = false;
   bool _permissionDenied = false;
   bool _faceReady = false;
-  bool _pinFallbackHighlighted = false;
-  bool _cameraFailed = false;
   int _stableFrames = 0;
-  int _failedAttempts = 0;
-  String? _lastCapturedPhotoPath;
-  String? _lastFailureReason;
   DateTime _lastProcessedAt = DateTime.fromMillisecondsSinceEpoch(0);
   String _guideMessage = 'Đang khởi động camera...';
 
@@ -85,17 +66,6 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
   void initState() {
     super.initState();
     _initCamera();
-    if (!widget.isRegistration && widget.allowPinFallback) {
-      _fallbackTimer = Timer(
-        Duration(seconds: widget.fallbackTimeoutSeconds),
-        () {
-          if (!mounted) return;
-          setState(() {
-            _pinFallbackHighlighted = true;
-          });
-        },
-      );
-    }
   }
 
   Future<void> _initCamera() async {
@@ -104,8 +74,6 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
       if (mounted) {
         setState(() {
           _permissionDenied = true;
-          _cameraFailed = true;
-          _pinFallbackHighlighted = true;
           _guideMessage = 'Cần cấp quyền Camera để nhận diện khuôn mặt.';
         });
       }
@@ -116,8 +84,6 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
     if (cameras.isEmpty) {
       if (mounted) {
         setState(() {
-          _cameraFailed = true;
-          _pinFallbackHighlighted = true;
           _guideMessage = 'Không tìm thấy camera trên thiết bị.';
         });
       }
@@ -132,9 +98,11 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
     Object? lastError;
     for (int attempt = 0; attempt < 3; attempt++) {
       if (!mounted) return;
-      await Future<void>.delayed(
-        Duration(milliseconds: attempt == 0 ? 200 : 400),
-      );
+      if (attempt > 0) {
+        await Future<void>.delayed(const Duration(milliseconds: 400));
+      } else {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+      }
 
       final controller = CameraController(
         frontCamera,
@@ -165,8 +133,6 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
 
     if (mounted) {
       setState(() {
-        _cameraFailed = true;
-        _pinFallbackHighlighted = true;
         _guideMessage = 'Lỗi khởi tạo camera: $lastError';
       });
     }
@@ -223,7 +189,7 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
               _stableFrames = _requiredStableFrames;
               _guideMessage = widget.isRegistration
                   ? 'Đang tự động chụp & lưu khuôn mặt...'
-                  : 'Đang tự động xác thực khuôn mặt AI...';
+                  : 'Đang tự động xác thực khuôn mặt...';
             });
             await _captureAndVerify();
           } else {
@@ -237,7 +203,7 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
         }
       }
     } catch (_) {
-      // Bỏ qua lỗi frame tạm thời
+      // Ignore transient frame decode errors
     } finally {
       _isBusy = false;
     }
@@ -251,7 +217,7 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
 
     setState(() {
       _isCapturing = true;
-      _guideMessage = 'Đang phân tích khuôn mặt bằng MobileFaceNet AI...';
+      _guideMessage = 'Đang xử lý ảnh khuôn mặt bằng Google ML Kit...';
     });
 
     try {
@@ -261,7 +227,6 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
       }
       if (!mounted) return;
       final xFile = await controller.takePicture();
-      _lastCapturedPhotoPath = xFile.path;
 
       final inputImage = InputImage.fromFilePath(xFile.path);
       final faces = await _faceDetector.processImage(inputImage);
@@ -290,78 +255,49 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
         return;
       }
 
-      if (widget.isRegistration) {
-        final embedding = await FaceRecognitionService.instance
-            .extractEmbedding(File(xFile.path), faces.first);
-        await _releaseCamera();
-        if (mounted) {
-          Navigator.of(context).pop(
-            FaceVerifyResult(
-              photoPath: xFile.path,
-              faceSignature: embedding,
-              matched: true,
-              confidenceScore: 1.0,
-            ),
-          );
-        }
-        return;
-      }
-
-      // Chế độ xác thực điểm danh (Tầng 2 - Nhánh 1)
-      final evaluation = await FaceAuthService.instance.verifyFaceFile(
-        imageFile: File(xFile.path),
-        face: faces.first,
-        expectedEmbedding: widget.expectedSignature,
+      final embedding = await FaceRecognitionService.instance.extractEmbedding(
+        File(xFile.path),
+        faces.first,
       );
 
-      if (evaluation.matched) {
-        await _releaseCamera();
-        if (mounted) {
-          Navigator.of(context).pop(
-            FaceVerifyResult(
-              photoPath: xFile.path,
-              faceSignature: evaluation.embedding,
-              matched: true,
-              confidenceScore: evaluation.confidenceScore,
-              failedAttempts: _failedAttempts,
-            ),
-          );
+      if (!widget.isRegistration) {
+        if (widget.expectedSignature == null ||
+            widget.expectedSignature!.length != FaceRecognitionService.embeddingSize) {
+          await _releaseCamera();
+          if (mounted) {
+            Navigator.of(context).pop(
+              FaceVerifyResult(
+                photoPath: xFile.path,
+                faceSignature: embedding,
+                matched: false,
+                failureReason:
+                    'Hồ sơ chưa có dữ liệu MobileFaceNet hợp lệ. Vui lòng chụp lại ảnh khuôn mặt trong Hồ sơ.',
+              ),
+            );
+          }
+          return;
         }
-        return;
-      }
 
-      // Không khớp: tăng bộ đếm thất bại & kích hoạt Điểm nối 2 (Fallback PIN sau 3 lần)
-      _failedAttempts++;
-      _lastFailureReason = evaluation.failureReason;
-
-      if (widget.allowPinFallback &&
-          _failedAttempts < widget.maxRetriesBeforePin) {
-        await _restartStreamSafely(controller);
-        if (mounted) {
-          setState(() {
-            _isCapturing = false;
-            _faceReady = false;
-            _stableFrames = 0;
-            _guideMessage =
-                'Lần $_failedAttempts/${widget.maxRetriesBeforePin}: ${evaluation.failureReason ?? "Không khớp"}. Vui lòng nhìn thẳng hoặc dùng PIN dự phòng.';
-          });
+        final similarity = FaceRecognitionService.instance.cosineSimilarity(
+          widget.expectedSignature!,
+          embedding,
+        );
+        final matched = similarity >= FaceRecognitionService.defaultThreshold;
+        if (!matched) {
+          await _releaseCamera();
+          if (mounted) {
+            Navigator.of(context).pop(
+              FaceVerifyResult(
+                photoPath: xFile.path,
+                faceSignature: embedding,
+                matched: false,
+                failureReason:
+                    'Khuôn mặt không khớp với ảnh hồ sơ (độ tương đồng ${(similarity * 100).toStringAsFixed(1)}% < yêu cầu ${(FaceRecognitionService.defaultThreshold * 100).toStringAsFixed(0)}%).',
+              ),
+            );
+          }
+          return;
         }
-        return;
-      }
-
-      if (widget.allowPinFallback &&
-          _failedAttempts >= widget.maxRetriesBeforePin) {
-        if (mounted) {
-          setState(() {
-            _isCapturing = false;
-            _faceReady = false;
-            _stableFrames = 0;
-            _pinFallbackHighlighted = true;
-            _guideMessage =
-                'Quét khuôn mặt thất bại $_failedAttempts lần. Hãy bấm "Xác thực bằng mã PIN 4 số" bên dưới để hoàn tất điểm danh!';
-          });
-        }
-        return;
       }
 
       await _releaseCamera();
@@ -369,11 +305,7 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
         Navigator.of(context).pop(
           FaceVerifyResult(
             photoPath: xFile.path,
-            faceSignature: evaluation.embedding,
-            matched: false,
-            confidenceScore: evaluation.confidenceScore,
-            failureReason: evaluation.failureReason,
-            failedAttempts: _failedAttempts,
+            faceSignature: embedding,
           ),
         );
       }
@@ -384,29 +316,10 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
           _isCapturing = false;
           _faceReady = false;
           _stableFrames = 0;
-          _pinFallbackHighlighted = true;
-          _guideMessage = 'Sự cố camera tạm thời ($e). Bạn có thể chuyển sang PIN 4 số.';
+          _guideMessage = 'Sự cố camera tạm thời, đang thử lại... ($e)';
         });
       }
     }
-  }
-
-  Future<void> _switchToPinFallback() async {
-    await _releaseCamera();
-    if (!mounted) return;
-    Navigator.of(context).pop(
-      FaceVerifyResult(
-        photoPath: _lastCapturedPhotoPath ?? '',
-        matched: false,
-        confidenceScore: 0.0,
-        failureReason: _lastFailureReason ??
-            (_cameraFailed
-                ? 'Camera gặp sự cố hoặc chưa được cấp quyền.'
-                : 'Người dùng chuyển sang nhánh dự phòng mã PIN 4 số.'),
-        fallbackToPinRequested: true,
-        failedAttempts: _failedAttempts,
-      ),
-    );
   }
 
   Future<void> _restartStreamSafely(CameraController controller) async {
@@ -437,7 +350,6 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
 
   @override
   void dispose() {
-    _fallbackTimer?.cancel();
     final controller = _cameraController;
     _cameraController = null;
     controller?.dispose();
@@ -448,21 +360,9 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
   @override
   Widget build(BuildContext context) {
     final controller = _cameraController;
-    final reachedMaxFails =
-        !widget.isRegistration && _failedAttempts >= widget.maxRetriesBeforePin;
 
     return Scaffold(
-      appBar: AppBar(
-        title: Text(widget.title),
-        actions: [
-          if (!widget.isRegistration && widget.allowPinFallback)
-            TextButton.icon(
-              onPressed: _switchToPinFallback,
-              icon: const Icon(Icons.pin_outlined),
-              label: const Text('Dùng PIN'),
-            ),
-        ],
-      ),
+      appBar: AppBar(title: Text(widget.title)),
       body: Stack(
         fit: StackFit.expand,
         children: [
@@ -475,20 +375,12 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
                   children: [
                     const Icon(Icons.no_photography, size: 64),
                     const SizedBox(height: 12),
-                    Text(_guideMessage, textAlign: TextAlign.center),
+                    Text(_guideMessage),
                     const SizedBox(height: 16),
                     FilledButton(
                       onPressed: openAppSettings,
                       child: const Text('Mở cài đặt quyền'),
                     ),
-                    if (!widget.isRegistration && widget.allowPinFallback) ...[
-                      const SizedBox(height: 10),
-                      FilledButton.tonalIcon(
-                        onPressed: _switchToPinFallback,
-                        icon: const Icon(Icons.pin),
-                        label: const Text('Xác thực bằng mã PIN 4 số'),
-                      ),
-                    ],
                   ],
                 ),
               ),
@@ -503,44 +395,17 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
               height: 310,
               decoration: BoxDecoration(
                 border: Border.all(
-                  color: reachedMaxFails
-                      ? Colors.redAccent
-                      : (_faceReady ? Colors.greenAccent : Colors.orangeAccent),
+                  color: _faceReady ? Colors.greenAccent : Colors.orangeAccent,
                   width: 3.5,
                 ),
                 borderRadius: BorderRadius.circular(150),
               ),
             ),
           ),
-          if (!widget.isRegistration && _failedAttempts > 0)
-            Positioned(
-              top: 16,
-              left: 20,
-              right: 20,
-              child: Center(
-                child: Chip(
-                  avatar: const Icon(
-                    Icons.warning_amber_rounded,
-                    color: Colors.white,
-                    size: 18,
-                  ),
-                  label: Text(
-                    'Thử quét khuôn mặt: $_failedAttempts/${widget.maxRetriesBeforePin} lần thất bại',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  backgroundColor: reachedMaxFails
-                      ? Colors.red.shade700
-                      : Colors.orange.shade800,
-                ),
-              ),
-            ),
           Positioned(
             left: 20,
             right: 20,
-            bottom: 24,
+            bottom: 28,
             child: Column(
               children: [
                 Container(
@@ -549,7 +414,7 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
                     vertical: 10,
                   ),
                   decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.78),
+                    color: Colors.black.withValues(alpha: 0.72),
                     borderRadius: BorderRadius.circular(14),
                   ),
                   child: Column(
@@ -559,9 +424,7 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
                         _guideMessage,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                          color: reachedMaxFails
-                              ? Colors.amberAccent
-                              : (_faceReady ? Colors.greenAccent : Colors.white),
+                          color: _faceReady ? Colors.greenAccent : Colors.white,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -580,59 +443,59 @@ class _FaceVerifyScreenState extends State<FaceVerifyScreen> {
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                if (!reachedMaxFails)
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: (_faceReady && !_isCapturing)
-                          ? _captureAndVerify
-                          : null,
-                      icon: _isCapturing
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.camera_alt),
-                      label: Text(
-                        widget.isRegistration
-                            ? 'Chụp & Lưu ảnh khuôn mặt'
-                            : 'Xác thực khuôn mặt AI',
-                      ),
-                      style: FilledButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 15),
-                      ),
+                const SizedBox(height: 16),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: (_faceReady && !_isCapturing)
+                        ? _captureAndVerify
+                        : null,
+                    icon: _isCapturing
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.camera_alt),
+                    label: Text(
+                      widget.isRegistration
+                          ? 'Chụp & Lưu ảnh khuôn mặt'
+                          : 'Xác thực khuôn mặt & Điểm danh',
+                    ),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
                     ),
                   ),
-                if (!widget.isRegistration && widget.allowPinFallback) ...[
+                ),
+                if (!widget.isRegistration) ...[
                   const SizedBox(height: 10),
                   SizedBox(
                     width: double.infinity,
-                    child: _pinFallbackHighlighted
-                        ? FilledButton.icon(
-                            onPressed: _switchToPinFallback,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.amber.shade700,
-                              foregroundColor: Colors.white,
-                              padding: const EdgeInsets.symmetric(vertical: 15),
-                            ),
-                            icon: const Icon(Icons.dialpad_rounded),
-                            label: const Text(
-                              'Xác thực bằng mã PIN 4 số (Dự phòng)',
-                              style: TextStyle(fontWeight: FontWeight.bold),
-                            ),
-                          )
-                        : OutlinedButton.icon(
-                            onPressed: _switchToPinFallback,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: Colors.white,
-                              side: const BorderSide(color: Colors.white54),
-                              padding: const EdgeInsets.symmetric(vertical: 12),
-                            ),
-                            icon: const Icon(Icons.dialpad_rounded),
-                            label: const Text('Chuyển sang mã PIN 4 số'),
-                          ),
+                    child: OutlinedButton.icon(
+                      onPressed: _isCapturing
+                          ? null
+                          : () async {
+                              await _releaseCamera();
+                              if (!context.mounted) return;
+                              Navigator.of(context).pop(
+                                const FaceVerifyResult(
+                                  photoPath: '',
+                                  matched: false,
+                                  switchToOtp: true,
+                                ),
+                              );
+                            },
+                      icon: const Icon(Icons.pin_outlined, color: Colors.white),
+                      label: const Text(
+                        'Không quét được mặt? Chọn Cách 2: Mã 4 số',
+                        style: TextStyle(color: Colors.white),
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: Colors.black.withValues(alpha: 0.55),
+                        side: const BorderSide(color: Colors.white70),
+                        padding: const EdgeInsets.symmetric(vertical: 13),
+                      ),
+                    ),
                   ),
                 ],
               ],

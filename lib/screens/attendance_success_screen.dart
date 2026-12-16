@@ -1,8 +1,7 @@
-import 'dart:convert';
 import 'dart:io';
 
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:intl/intl.dart';
 
 import '../models/attendance_record.dart';
 import '../models/user_account.dart';
@@ -25,46 +24,35 @@ class AttendanceSuccessScreen extends StatelessWidget {
         File(user.faceImagePath!).existsSync();
     final hasCheckInPhoto = record.checkInPhotoPath.isNotEmpty &&
         File(record.checkInPhotoPath).existsSync();
-    final prettyJson = const JsonEncoder.withIndent('  ').convert(
-      record.toApiJson(),
-    );
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Kết quả chấm công (Tầng 3)'),
+        title: const Text('Kết quả điểm danh'),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(24),
         children: [
-          Icon(
-            record.isPendingSync
-                ? Icons.cloud_done_outlined
-                : Icons.check_circle_rounded,
-            size: 84,
-            color: record.isPendingSync ? Colors.orange : Colors.green,
+          const Icon(
+            Icons.check_circle_rounded,
+            size: 88,
+            color: Colors.green,
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 14),
           Text(
-            record.isPendingSync
-                ? 'ĐÃ LƯU CỤC BỘ (${record.checkTypeLabel.toUpperCase()})!'
-                : 'CHẤM CÔNG ${record.checkTypeLabel.toUpperCase()} THÀNH CÔNG!',
+            'ĐIỂM DANH THÀNH CÔNG!',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.headlineSmall?.copyWith(
                   fontWeight: FontWeight.bold,
-                  color: record.isPendingSync
-                      ? Colors.orange.shade800
-                      : Colors.green.shade700,
+                  color: Colors.green.shade700,
                 ),
           ),
           const SizedBox(height: 8),
           Text(
-            record.isPendingSync
-                ? 'Thiết bị đang ngoại tuyến. Bản ghi đã lưu ở hàng đợi pending và sẽ tự đồng bộ khi có mạng.'
-                : 'Tài khoản ${record.fullName} (${record.studentCode}) đã hoàn tất xác thực ${record.checkTypeLabel}.',
+            'Tài khoản ${user.fullName} (${user.username}) đã được ghi nhận điểm danh.',
             textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.bodyMedium,
+            style: Theme.of(context).textTheme.bodyLarge,
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 24),
           Card(
             elevation: 0,
             color: colorScheme.surfaceContainerLow,
@@ -78,99 +66,77 @@ class AttendanceSuccessScreen extends StatelessWidget {
                 children: [
                   _infoRow('Họ và tên', record.fullName),
                   const Divider(),
-                  _infoRow('Mã thẻ', record.studentCode),
+                  _infoRow('Tài khoản', record.username),
                   const Divider(),
-                  _infoRow('Loại chấm công', record.checkTypeLabel),
+                  _infoRow('Mã SV / NV', record.studentCode),
                   const Divider(),
-                  _infoRow('Buổi / Ca', record.sessionTitle),
+                  _infoRow('Buổi điểm danh', record.sessionTitle),
                   const Divider(),
-                  _infoRow('Tầng 1 (Định danh)', record.identifyMethodLabel),
-                  const Divider(),
-                  _infoRow('Tầng 2 (Xác thực)', record.verifyMethodLabel),
+                  _infoRow('Mã phiên QR', record.sessionId),
                   const Divider(),
                   _infoRow(
-                    'Độ tin cậy',
-                    '${(record.confidenceScore * 100).toStringAsFixed(1)}%',
+                    'Phương thức',
+                    record.verificationMethod == 'FACE_AND_OTP_4_DIGIT'
+                        ? 'Khuôn mặt + Mã 4 số'
+                        : (record.verificationMethod == 'OTP_4_DIGIT'
+                            ? 'Mã 4 số (Quản lý)'
+                            : 'Khuôn mặt'),
                   ),
+                  if (record.distanceMeters != null) ...[
+                    const Divider(),
+                    _infoRow(
+                      'Khoảng cách tới Quản lý',
+                      '${record.distanceMeters!.toStringAsFixed(1)} m (≤ 100 m)',
+                    ),
+                  ],
+                  if (record.networkName != null &&
+                      record.networkName!.isNotEmpty) ...[
+                    const Divider(),
+                    _infoRow('Mạng Wi-Fi', record.networkName!),
+                  ],
                   const Divider(),
-                  _infoRow(
-                    'Vị trí / Wi-Fi VP',
-                    record.locationValid ? 'Hợp lệ' : 'Ngoài văn phòng',
-                  ),
-                  const Divider(),
-                  _infoRow(
-                    'Tầng 3 (Đồng bộ)',
-                    record.isPendingSync
-                        ? 'pending (Lưu tạm Offline)'
-                        : 'synced (Đã đồng bộ)',
-                  ),
-                  const Divider(),
-                  _infoRow('Thời gian', timeStr),
+                  _infoRow('Giờ vào ca', timeStr),
+                  if (record.checkOutTime != null) ...[
+                    const Divider(),
+                    _infoRow(
+                      'Giờ ra ca',
+                      DateFormat('HH:mm:ss - dd/MM/yyyy')
+                          .format(record.checkOutTime!),
+                    ),
+                    const Divider(),
+                    _infoRow(
+                      'Tổng giờ làm',
+                      '${record.workedHours.toStringAsFixed(2)} giờ',
+                    ),
+                  ],
                 ],
               ),
             ),
           ),
-          if (hasRegisteredPhoto || hasCheckInPhoto) ...[
-            const SizedBox(height: 18),
-            Row(
-              children: [
-                if (hasRegisteredPhoto)
-                  Expanded(
-                    child: _photoBox(
-                      context,
-                      'Ảnh hồ sơ đã lưu',
-                      user.faceImagePath!,
-                    ),
-                  ),
-                if (hasRegisteredPhoto && hasCheckInPhoto)
-                  const SizedBox(width: 12),
-                if (hasCheckInPhoto)
-                  Expanded(
-                    child: _photoBox(
-                      context,
-                      'Ảnh lúc chấm công',
-                      record.checkInPhotoPath,
-                    ),
-                  ),
-              ],
-            ),
-          ],
-          const SizedBox(height: 18),
-          ExpansionTile(
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: colorScheme.outlineVariant),
-            ),
-            collapsedShape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
-              side: BorderSide(color: colorScheme.outlineVariant),
-            ),
-            leading: const Icon(Icons.data_object),
-            title: const Text(
-              'Gói JSON Context Binding (Điểm nối 3)',
-              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
-            ),
+          const SizedBox(height: 20),
+          Row(
             children: [
-              Container(
-                width: double.infinity,
-                margin: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: Colors.grey.shade900,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: SelectableText(
-                  prettyJson,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                    color: Colors.greenAccent,
+              if (hasRegisteredPhoto)
+                Expanded(
+                  child: _photoBox(
+                    context,
+                    'Ảnh hồ sơ đã lưu',
+                    user.faceImagePath!,
                   ),
                 ),
-              ),
+              if (hasRegisteredPhoto && hasCheckInPhoto)
+                const SizedBox(width: 12),
+              if (hasCheckInPhoto)
+                Expanded(
+                  child: _photoBox(
+                    context,
+                    'Ảnh lúc điểm danh',
+                    record.checkInPhotoPath,
+                  ),
+                ),
             ],
           ),
-          const SizedBox(height: 24),
+          const SizedBox(height: 28),
           FilledButton.icon(
             onPressed: () => Navigator.of(context).pop(),
             icon: const Icon(Icons.home),
@@ -186,7 +152,7 @@ class AttendanceSuccessScreen extends StatelessWidget {
 
   Widget _infoRow(String label, String value) {
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 5),
+      padding: const EdgeInsets.symmetric(vertical: 6),
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [

@@ -4,7 +4,8 @@ import '../models/user_account.dart';
 import 'admin_accounts_screen.dart';
 import 'attendance_history_screen.dart';
 import 'checkin_tab.dart';
-import 'manager_dashboard_screen.dart';
+import 'manager_otp_screen.dart';
+import 'manager_payroll_screen.dart';
 import 'profile_screen.dart';
 import 'qr_generator_screen.dart';
 
@@ -29,26 +30,21 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final user = widget.user;
+    final isAdmin = widget.user.isAdmin;
+    final isManager = widget.user.isManager;
 
-    late final List<Widget> pages;
-    late final List<NavigationDestination> destinations;
+    final List<Widget> pages;
+    final List<NavigationDestination> destinations;
 
-    if (user.isAdmin) {
+    if (isAdmin) {
+      // ADMIN: Quản trị tài khoản/đơn, Thống kê lương/Excel, Mã 4 số, Lịch sử, Hồ sơ
       pages = [
-        AdminAccountsScreen(
-          currentUser: user,
-          onCurrentUserUpdated: widget.onUserUpdated,
-        ),
-        CheckinTab(
-          user: user,
-          onGoToProfile: () => setState(() => _selectedIndex = 4),
-          onGoToQrGenerator: () => setState(() => _selectedIndex = 2),
-        ),
-        QrGeneratorScreen(currentUser: user),
-        AttendanceHistoryScreen(currentUser: user),
+        AdminAccountsScreen(currentAdmin: widget.user),
+        ManagerPayrollScreen(currentUser: widget.user),
+        ManagerOtpScreen(manager: widget.user),
+        AttendanceHistoryScreen(currentUser: widget.user),
         ProfileScreen(
-          user: user,
+          user: widget.user,
           onUserUpdated: widget.onUserUpdated,
           onLogout: widget.onLogout,
         ),
@@ -57,17 +53,17 @@ class _HomeScreenState extends State<HomeScreen> {
         NavigationDestination(
           icon: Icon(Icons.admin_panel_settings_outlined),
           selectedIcon: Icon(Icons.admin_panel_settings),
-          label: 'Quản trị TK',
+          label: 'Quản trị',
         ),
         NavigationDestination(
-          icon: Icon(Icons.qr_code_scanner_outlined),
-          selectedIcon: Icon(Icons.qr_code_scanner),
-          label: 'Điểm danh',
+          icon: Icon(Icons.payments_outlined),
+          selectedIcon: Icon(Icons.payments),
+          label: 'Lương/Excel',
         ),
         NavigationDestination(
-          icon: Icon(Icons.qr_code_2_outlined),
-          selectedIcon: Icon(Icons.qr_code_2),
-          label: 'Tạo QR',
+          icon: Icon(Icons.pin_outlined),
+          selectedIcon: Icon(Icons.pin),
+          label: 'Mã 4 số',
         ),
         NavigationDestination(
           icon: Icon(Icons.history_outlined),
@@ -80,32 +76,24 @@ class _HomeScreenState extends State<HomeScreen> {
           label: 'Hồ sơ',
         ),
       ];
-    } else if (user.isManager) {
+    } else if (isManager) {
+      // QUẢN LÝ: Điểm danh, Tạo QR, Mã 4 số, Thống kê lương & Xuất Excel, Hồ sơ
       pages = [
-        ManagerDashboardScreen(
-          currentUser: user,
-          onCurrentUserUpdated: widget.onUserUpdated,
-        ),
         CheckinTab(
-          user: user,
+          user: widget.user,
           onGoToProfile: () => setState(() => _selectedIndex = 4),
-          onGoToQrGenerator: () => setState(() => _selectedIndex = 2),
-          onGoToManager: () => setState(() => _selectedIndex = 0),
+          onGoToQrGenerator: () => setState(() => _selectedIndex = 1),
         ),
-        QrGeneratorScreen(currentUser: user),
-        AttendanceHistoryScreen(currentUser: user),
+        QrGeneratorScreen(currentUser: widget.user),
+        ManagerOtpScreen(manager: widget.user),
+        ManagerPayrollScreen(currentUser: widget.user),
         ProfileScreen(
-          user: user,
+          user: widget.user,
           onUserUpdated: widget.onUserUpdated,
           onLogout: widget.onLogout,
         ),
       ];
       destinations = const [
-        NavigationDestination(
-          icon: Icon(Icons.analytics_outlined),
-          selectedIcon: Icon(Icons.analytics),
-          label: 'Quản lý',
-        ),
         NavigationDestination(
           icon: Icon(Icons.qr_code_scanner_outlined),
           selectedIcon: Icon(Icons.qr_code_scanner),
@@ -117,9 +105,14 @@ class _HomeScreenState extends State<HomeScreen> {
           label: 'Tạo QR',
         ),
         NavigationDestination(
-          icon: Icon(Icons.history_outlined),
-          selectedIcon: Icon(Icons.history),
-          label: 'Lịch sử',
+          icon: Icon(Icons.pin_outlined),
+          selectedIcon: Icon(Icons.pin),
+          label: 'Mã 4 số',
+        ),
+        NavigationDestination(
+          icon: Icon(Icons.payments_outlined),
+          selectedIcon: Icon(Icons.payments),
+          label: 'Lương/Excel',
         ),
         NavigationDestination(
           icon: Icon(Icons.person_outline),
@@ -128,16 +121,15 @@ class _HomeScreenState extends State<HomeScreen> {
         ),
       ];
     } else {
-      // Nhân viên / Công nhân / Học sinh / Sinh viên
+      // CÔNG NHÂN / SINH VIÊN: Điểm danh, Lịch sử cá nhân, Hồ sơ (có mã QR định danh)
       pages = [
         CheckinTab(
-          user: user,
+          user: widget.user,
           onGoToProfile: () => setState(() => _selectedIndex = 2),
-          onGoToQrGenerator: () => setState(() => _selectedIndex = 2),
         ),
-        AttendanceHistoryScreen(currentUser: user),
+        AttendanceHistoryScreen(currentUser: widget.user),
         ProfileScreen(
-          user: user,
+          user: widget.user,
           onUserUpdated: widget.onUserUpdated,
           onLogout: widget.onLogout,
         ),
@@ -161,7 +153,7 @@ class _HomeScreenState extends State<HomeScreen> {
       ];
     }
 
-    final safeIndex = _selectedIndex.clamp(0, pages.length - 1);
+    final safeIndex = _selectedIndex >= pages.length ? 0 : _selectedIndex;
 
     return Scaffold(
       body: pages[safeIndex],

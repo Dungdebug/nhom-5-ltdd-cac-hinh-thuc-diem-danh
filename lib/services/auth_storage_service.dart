@@ -1,200 +1,130 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:math';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-import '../models/attendance_config.dart';
 import '../models/attendance_record.dart';
+import '../models/payroll_models.dart';
 import '../models/user_account.dart';
-import 'pin_auth_service.dart';
 
 class LoginResult {
   final UserAccount? user;
   final String? errorMessage;
 
   const LoginResult({this.user, this.errorMessage});
+}
 
-  bool get isSuccess => user != null;
+class ActionResult {
+  final bool success;
+  final String message;
+
+  const ActionResult({required this.success, required this.message});
 }
 
 class AuthStorageService {
   static const String _keyLoggedInUser = 'logged_in_username';
   static const String _keyUserPrefix = 'user_profile_';
-  static const String _keyCustomAccounts = 'custom_user_accounts';
-  static const String _keyDeletedBuiltIns = 'deleted_builtin_accounts';
+  static const String _keyAccountsList = 'accounts_directory_v1';
   static const String _keyAttendanceList = 'attendance_records';
-  static const String _keyAttendanceConfig = 'attendance_system_config';
+  static const String _keyLockedPeriods = 'locked_timesheet_periods_v1';
+  static const String _keyEditRequests = 'attendance_edit_requests_v1';
+  static const String _keyPayrollConfig = 'payroll_config_v1';
 
-  /// Mã 4 số mặc định cho từng tài khoản mẫu (tự động hiển thị trên tài khoản Quản lý).
-  static const Map<String, String> defaultDemoPins = {
-    'admin': '1111',
-    'quanly': '2468',
-    'nv005': '2026',
-    'cn001': '4821',
-    'hs001': '7395',
-    'sv001': '1234',
-  };
+  static const List<UserAccount> defaultSeedAccounts = [
+    UserAccount(
+      username: 'sv001',
+      password: '123456',
+      fullName: 'Nguyễn Văn An',
+      studentCode: 'SV2026001',
+      role: 'Công nhân / Sinh viên',
+      hourlyRate: 50000,
+    ),
+    UserAccount(
+      username: 'sv002',
+      password: '123456',
+      fullName: 'Trần Thị Bình',
+      studentCode: 'SV2026002',
+      role: 'Công nhân / Sinh viên',
+      hourlyRate: 55000,
+    ),
+    UserAccount(
+      username: 'ql001',
+      password: '123456',
+      fullName: 'Phạm Quốc Hùng',
+      studentCode: 'QL001',
+      role: 'Quản lý',
+      hourlyRate: 80000,
+    ),
+    UserAccount(
+      username: 'admin',
+      password: '123456',
+      fullName: 'Lê Minh Tuấn',
+      studentCode: 'AD001',
+      role: 'Admin',
+      hourlyRate: 100000,
+    ),
+  ];
 
-  /// Danh sách tài khoản mẫu đầy đủ 3 nhóm quyền: Admin, Quản lý, Nhân viên / Công nhân / Học sinh / Sinh viên.
-  static List<UserAccount> get demoAccounts => [
-        UserAccount(
-          username: 'admin',
-          password: '123456',
-          fullName: 'Lê Minh Tuấn',
-          studentCode: 'AD001',
-          role: UserAccount.roleAdmin,
-          department: 'Quản trị Hệ thống',
-          pinHash: PinAuthService.hashPin('admin', defaultDemoPins['admin']!),
-          managedPinCode: defaultDemoPins['admin'],
-        ),
-        UserAccount(
-          username: 'quanly',
-          password: '123456',
-          fullName: 'Phạm Quốc Bảo',
-          studentCode: 'QL001',
-          role: UserAccount.roleManager,
-          department: 'Ban Quản lý Chấm công',
-          pinHash: PinAuthService.hashPin('quanly', defaultDemoPins['quanly']!),
-          managedPinCode: defaultDemoPins['quanly'],
-        ),
-        UserAccount(
-          username: 'nv005',
-          password: '123456',
-          fullName: 'Hoàng Minh Đức',
-          studentCode: 'NV2026_05',
-          role: UserAccount.roleEmployee,
-          department: 'Phòng Kỹ thuật',
-          pinHash: PinAuthService.hashPin('nv005', defaultDemoPins['nv005']!),
-          managedPinCode: defaultDemoPins['nv005'],
-        ),
-        UserAccount(
-          username: 'cn001',
-          password: '123456',
-          fullName: 'Nguyễn Văn Hùng',
-          studentCode: 'CN2026_01',
-          role: UserAccount.roleWorker,
-          department: 'Xưởng Sản xuất A',
-          pinHash: PinAuthService.hashPin('cn001', defaultDemoPins['cn001']!),
-          managedPinCode: defaultDemoPins['cn001'],
-        ),
-        UserAccount(
-          username: 'hs001',
-          password: '123456',
-          fullName: 'Trần Thị Bình',
-          studentCode: 'HS2026_01',
-          role: UserAccount.roleStudent,
-          department: 'Lớp 12A1',
-          pinHash: PinAuthService.hashPin('hs001', defaultDemoPins['hs001']!),
-          managedPinCode: defaultDemoPins['hs001'],
-        ),
-        UserAccount(
-          username: 'sv001',
-          password: '123456',
-          fullName: 'Nguyễn Văn An',
-          studentCode: 'SV2026001',
-          role: UserAccount.roleUniversityStudent,
-          department: 'Lớp Lập trình Di động',
-          pinHash: PinAuthService.hashPin('sv001', defaultDemoPins['sv001']!),
-          managedPinCode: defaultDemoPins['sv001'],
-        ),
-      ];
+  // Giữ alias tương thích cũ
+  static List<UserAccount> get demoAccounts => defaultSeedAccounts;
 
-  static bool isBuiltInAccount(String username) {
-    final lower = username.trim().toLowerCase();
-    return demoAccounts.any((u) => u.username.toLowerCase() == lower);
-  }
-
-  static bool isProtectedRootAdmin(String username) {
-    return username.trim().toLowerCase() == 'admin';
-  }
-
-  /// Trả về toàn bộ danh sách tài khoản hiện có (trừ tài khoản đã bị Admin xóa).
-  Future<List<UserAccount>> getAllAccounts() async {
+  Future<List<UserAccount>> getAllAccounts({bool includeDeleted = false}) async {
     final prefs = await SharedPreferences.getInstance();
-    final deletedBuiltIns = _readDeletedBuiltIns(prefs);
-    final customAccounts = _readCustomAccounts(prefs);
+    final raw = prefs.getString(_keyAccountsList);
 
-    final map = <String, UserAccount>{};
-    for (final base in demoAccounts) {
-      final key = base.username.toLowerCase();
-      if (deletedBuiltIns.contains(key)) continue;
-      map[key] = await _mergeSavedProfile(prefs, base);
+    List<UserAccount> accounts;
+    if (raw == null) {
+      accounts = List<UserAccount>.from(defaultSeedAccounts);
+      await prefs.setString(
+        _keyAccountsList,
+        jsonEncode(accounts.map((e) => e.toJson()).toList()),
+      );
+    } else {
+      try {
+        final decoded = jsonDecode(raw) as List<dynamic>;
+        accounts = decoded
+            .map((e) => UserAccount.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+      } catch (_) {
+        accounts = List<UserAccount>.from(defaultSeedAccounts);
+      }
+
+      // Đảm bảo các tài khoản cốt lõi (như ql001, admin) có mặt nếu dữ liệu cũ thiếu
+      var changed = false;
+      for (final seed in defaultSeedAccounts) {
+        final exists = accounts.any(
+          (a) => a.username.toLowerCase() == seed.username.toLowerCase(),
+        );
+        if (!exists) {
+          accounts.add(seed);
+          changed = true;
+        }
+      }
+      if (changed) {
+        await prefs.setString(
+          _keyAccountsList,
+          jsonEncode(accounts.map((e) => e.toJson()).toList()),
+        );
+      }
     }
-    for (final custom in customAccounts) {
-      final key = custom.username.toLowerCase();
-      map[key] = await _mergeSavedProfile(prefs, custom);
-    }
-    return map.values.toList();
+
+    if (includeDeleted) return accounts;
+    return accounts.where((a) => !a.isDeleted).toList();
   }
 
-  Set<String> _readDeletedBuiltIns(SharedPreferences prefs) {
-    final list = prefs.getStringList(_keyDeletedBuiltIns) ?? [];
-    return list.map((e) => e.toLowerCase()).toSet();
-  }
-
-  List<UserAccount> _readCustomAccounts(SharedPreferences prefs) {
-    final raw = prefs.getString(_keyCustomAccounts);
-    if (raw == null) return [];
-    try {
-      final decoded = jsonDecode(raw) as List<dynamic>;
-      return decoded
-          .map((e) => UserAccount.fromJson(e as Map<String, dynamic>))
-          .toList();
-    } catch (_) {
-      return [];
-    }
-  }
-
-  Future<void> _writeCustomAccounts(
-    SharedPreferences prefs,
-    List<UserAccount> accounts,
-  ) async {
+  Future<void> _saveAccounts(List<UserAccount> accounts) async {
+    final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
-      _keyCustomAccounts,
+      _keyAccountsList,
       jsonEncode(accounts.map((e) => e.toJson()).toList()),
     );
   }
 
-  Future<UserAccount> _mergeSavedProfile(
-    SharedPreferences prefs,
-    UserAccount base,
-  ) async {
-    final raw = prefs.getString('$_keyUserPrefix${base.username}');
-    if (raw == null) return base;
-
-    try {
-      final saved =
-          UserAccount.fromJson(jsonDecode(raw) as Map<String, dynamic>);
-      final pathExists = saved.faceImagePath != null &&
-          await File(saved.faceImagePath!).exists();
-
-      return base.copyWith(
-        password: saved.password,
-        fullName: saved.fullName,
-        studentCode: saved.studentCode,
-        role: saved.role,
-        department: saved.department,
-        faceImagePath: pathExists ? saved.faceImagePath : null,
-        clearFaceImage: !pathExists,
-        faceSignature: pathExists ? saved.faceSignature : null,
-        clearFaceSignature: !pathExists,
-        pinHash: saved.pinHash ?? base.pinHash,
-        managedPinCode: saved.managedPinCode ?? base.managedPinCode,
-        requireDualFactor: saved.requireDualFactor,
-        isLocked: saved.isLocked,
-      );
-    } catch (_) {
-      return base;
-    }
-  }
-
-  /// Đăng nhập chi tiết (kiểm tra cả trạng thái tài khoản bị Admin khóa).
-  Future<LoginResult> loginDetailed(String username, String password) async {
+  Future<LoginResult> loginWithStatus(String username, String password) async {
     final normalized = username.trim().toLowerCase();
-    final allAccounts = await getAllAccounts();
-    final match = allAccounts.where(
+    final all = await getAllAccounts(includeDeleted: true);
+    final match = all.where(
       (u) => u.username.toLowerCase() == normalized && u.password == password,
     );
     if (match.isEmpty) {
@@ -203,22 +133,31 @@ class AuthStorageService {
       );
     }
 
-    final user = match.first;
-    if (user.isLocked) {
+    final acc = match.first;
+    if (acc.isDeleted) {
       return const LoginResult(
-        errorMessage:
-            'Tài khoản này đang bị Admin khóa! Vui lòng liên hệ Admin để mở khóa.',
+        errorMessage: 'Tài khoản này đã bị Admin xóa khỏi hệ thống.',
+      );
+    }
+    if (acc.isLocked) {
+      final reasonText =
+          (acc.lockReason != null && acc.lockReason!.trim().isNotEmpty)
+              ? ' Lý do: ${acc.lockReason}'
+              : '';
+      return LoginResult(
+        errorMessage: 'Tài khoản đang bị khóa!$reasonText',
       );
     }
 
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyLoggedInUser, user.username);
-    return LoginResult(user: user);
+    await prefs.setString(_keyLoggedInUser, acc.username);
+    final fullProfile = await getUserProfile(acc.username);
+    return LoginResult(user: fullProfile);
   }
 
   Future<UserAccount?> login(String username, String password) async {
-    final result = await loginDetailed(username, password);
-    return result.user;
+    final res = await loginWithStatus(username, password);
+    return res.user;
   }
 
   Future<void> logout() async {
@@ -230,230 +169,244 @@ class AuthStorageService {
     final prefs = await SharedPreferences.getInstance();
     final username = prefs.getString(_keyLoggedInUser);
     if (username == null) return null;
-    final user = await getUserProfile(username);
-    if (user == null || user.isLocked) {
-      await logout();
+    final profile = await getUserProfile(username);
+    if (profile == null || profile.isLocked || profile.isDeleted) {
+      await prefs.remove(_keyLoggedInUser);
       return null;
     }
-    return user;
+    return profile;
   }
 
   Future<UserAccount?> getUserProfile(String username) async {
-    final normalized = username.trim().toLowerCase();
-    final all = await getAllAccounts();
-    for (final acc in all) {
-      if (acc.username.toLowerCase() == normalized) {
-        return acc;
-      }
-    }
-    return null;
-  }
-
-  /// Điểm nối 1: Tra cứu nhanh nhân viên/công nhân/học sinh theo mã thẻ hoặc username.
-  Future<UserAccount?> findUserByCodeOrUsername(String query) async {
-    final normalized = query.trim().toLowerCase();
-    if (normalized.isEmpty) return null;
-    final all = await getAllAccounts();
-    for (final acc in all) {
-      if (acc.studentCode.toLowerCase() == normalized ||
-          acc.username.toLowerCase() == normalized) {
-        return acc;
-      }
-    }
-    return null;
-  }
-
-  /// Tạo mã 4 số ngẫu nhiên (1000–9999) tự động hiển thị trên tài khoản Quản lý.
-  static String generateRandomPin4Digits() {
-    final code = 1000 + Random.secure().nextInt(9000);
-    return code.toString();
-  }
-
-  /// Admin thêm tài khoản mới (tự sinh mã 4 số nếu không nhập).
-  Future<UserAccount> createAccount({
-    required String username,
-    required String password,
-    required String fullName,
-    required String studentCode,
-    required String role,
-    required String department,
-    String? pin4Digits,
-    bool requireDualFactor = false,
-  }) async {
-    final cleanUsername = username.trim().toLowerCase();
-    final all = await getAllAccounts();
-    if (all.any((u) => u.username.toLowerCase() == cleanUsername)) {
-      throw Exception('Tên đăng nhập "$cleanUsername" đã tồn tại!');
-    }
-    if (all.any(
-      (u) => u.studentCode.toLowerCase() == studentCode.trim().toLowerCase(),
-    )) {
-      throw Exception('Mã nhân sự "$studentCode" đã được sử dụng!');
-    }
-
-    final resolvedPin = (pin4Digits == null || pin4Digits.trim().isEmpty)
-        ? generateRandomPin4Digits()
-        : pin4Digits.trim();
-
-    if (!PinAuthService.isValidPinFormat(resolvedPin)) {
-      throw Exception('Mã PIN phải gồm đúng 4 chữ số.');
-    }
-
-    final account = UserAccount(
-      username: cleanUsername,
-      password: password.trim(),
-      fullName: fullName.trim(),
-      studentCode: studentCode.trim().toUpperCase(),
-      role: role,
-      department: department.trim().isEmpty ? 'Phòng Nhân sự' : department.trim(),
-      pinHash: PinAuthService.hashPin(cleanUsername, resolvedPin),
-      managedPinCode: resolvedPin,
-      requireDualFactor: requireDualFactor,
-      isLocked: false,
+    final all = await getAllAccounts(includeDeleted: true);
+    final baseMatch = all.where(
+      (u) => u.username.toLowerCase() == username.toLowerCase(),
     );
+    if (baseMatch.isEmpty) return null;
+    final base = baseMatch.first;
 
     final prefs = await SharedPreferences.getInstance();
-    // Nếu trước đó username này là tài khoản mẫu từng bị xóa thì gỡ khỏi danh sách xóa
-    final deleted = _readDeletedBuiltIns(prefs);
-    if (deleted.remove(cleanUsername)) {
-      await prefs.setStringList(_keyDeletedBuiltIns, deleted.toList());
-    }
+    final raw = prefs.getString('$_keyUserPrefix${base.username}');
+    if (raw == null) return base;
 
-    if (!isBuiltInAccount(cleanUsername)) {
-      final custom = _readCustomAccounts(prefs);
-      custom.add(account);
-      await _writeCustomAccounts(prefs, custom);
-    }
-    await prefs.setString(
-      '$_keyUserPrefix${account.username}',
-      jsonEncode(account.toJson()),
-    );
-    return account;
-  }
-
-  /// Admin chỉnh sửa thông tin bất kỳ tài khoản nào.
-  Future<UserAccount> updateAccountInfo({
-    required UserAccount target,
-    required String fullName,
-    required String studentCode,
-    required String role,
-    required String department,
-    String? newPassword,
-    bool? requireDualFactor,
-    bool? isLocked,
-  }) async {
-    final all = await getAllAccounts();
-    final codeConflict = all.any(
-      (u) =>
-          u.username.toLowerCase() != target.username.toLowerCase() &&
-          u.studentCode.toLowerCase() == studentCode.trim().toLowerCase(),
-    );
-    if (codeConflict) {
-      throw Exception('Mã nhân sự "$studentCode" đã thuộc về tài khoản khác!');
-    }
-
-    final updated = target.copyWith(
-      fullName: fullName.trim(),
-      studentCode: studentCode.trim().toUpperCase(),
-      role: isProtectedRootAdmin(target.username) ? UserAccount.roleAdmin : role,
-      department: department.trim(),
-      password: (newPassword != null && newPassword.trim().isNotEmpty)
-          ? newPassword.trim()
-          : target.password,
-      requireDualFactor: requireDualFactor ?? target.requireDualFactor,
-      isLocked: isProtectedRootAdmin(target.username)
-          ? false
-          : (isLocked ?? target.isLocked),
-    );
-
-    return saveUserProfile(updated);
-  }
-
-  /// Admin khóa hoặc mở khóa tài khoản.
-  Future<UserAccount> setAccountLocked({
-    required UserAccount user,
-    required bool isLocked,
-  }) async {
-    if (isProtectedRootAdmin(user.username) && isLocked) {
-      throw Exception('Không thể khóa tài khoản Admin gốc!');
-    }
-    final updated = user.copyWith(isLocked: isLocked);
-    return saveUserProfile(updated);
-  }
-
-  /// Admin xóa tài khoản (không cho xóa tài khoản Admin gốc).
-  Future<bool> deleteAccount(String username) async {
-    final clean = username.trim().toLowerCase();
-    if (isProtectedRootAdmin(clean)) return false;
-
-    final prefs = await SharedPreferences.getInstance();
-    if (isBuiltInAccount(clean)) {
-      final deleted = _readDeletedBuiltIns(prefs)..add(clean);
-      await prefs.setStringList(_keyDeletedBuiltIns, deleted.toList());
-      await prefs.remove('$_keyUserPrefix$clean');
-      return true;
-    }
-
-    final custom = _readCustomAccounts(prefs);
-    final beforeLen = custom.length;
-    custom.removeWhere((u) => u.username.toLowerCase() == clean);
-    if (custom.length == beforeLen) return false;
-    await _writeCustomAccounts(prefs, custom);
-    await prefs.remove('$_keyUserPrefix$clean');
-    return true;
-  }
-
-  Future<bool> deleteCustomAccount(String username) => deleteAccount(username);
-
-  Future<UserAccount> saveUserProfile(UserAccount updated) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      '$_keyUserPrefix${updated.username}',
-      jsonEncode(updated.toJson()),
-    );
-
-    if (!isBuiltInAccount(updated.username)) {
-      final custom = _readCustomAccounts(prefs);
-      final idx = custom.indexWhere(
-        (u) => u.username.toLowerCase() == updated.username.toLowerCase(),
+    try {
+      final saved =
+          UserAccount.fromJson(jsonDecode(raw) as Map<String, dynamic>);
+      final pathExists = saved.faceImagePath != null &&
+          await File(saved.faceImagePath!).exists();
+      return base.copyWith(
+        faceImagePath: pathExists ? saved.faceImagePath : null,
+        faceSignature: pathExists ? saved.faceSignature : null,
       );
-      if (idx >= 0) {
-        custom[idx] = updated;
-        await _writeCustomAccounts(prefs, custom);
+    } catch (_) {
+      return base;
+    }
+  }
+
+  // ==================== ADMIN: QUẢN LÝ TÀI KHOẢN ====================
+
+  Future<ActionResult> addAccount(UserAccount newAccount) async {
+    final all = await getAllAccounts(includeDeleted: true);
+    final uname = newAccount.username.trim().toLowerCase();
+    final code = newAccount.studentCode.trim().toLowerCase();
+
+    if (uname.isEmpty || newAccount.password.isEmpty || newAccount.fullName.trim().isEmpty) {
+      return const ActionResult(
+        success: false,
+        message: 'Vui lòng điền đầy đủ tài khoản, mật khẩu và họ tên.',
+      );
+    }
+
+    if (all.any((a) => !a.isDeleted && a.username.toLowerCase() == uname)) {
+      return const ActionResult(
+        success: false,
+        message: 'Tên đăng nhập đã tồn tại.',
+      );
+    }
+    if (code.isNotEmpty &&
+        all.any((a) => !a.isDeleted && a.studentCode.toLowerCase() == code)) {
+      return const ActionResult(
+        success: false,
+        message: 'Mã nhân sự / SV đã tồn tại.',
+      );
+    }
+
+    all.add(newAccount);
+    await _saveAccounts(all);
+    return const ActionResult(
+      success: true,
+      message: 'Đã thêm tài khoản mới thành công.',
+    );
+  }
+
+  Future<ActionResult> updateAccount(UserAccount updated) async {
+    final all = await getAllAccounts(includeDeleted: true);
+    final idx = all.indexWhere(
+      (a) => a.username.toLowerCase() == updated.username.toLowerCase(),
+    );
+    if (idx == -1) {
+      return const ActionResult(
+        success: false,
+        message: 'Không tìm thấy tài khoản cần cập nhật.',
+      );
+    }
+
+    final codeLower = updated.studentCode.trim().toLowerCase();
+    final duplicateCode = all.any(
+      (a) =>
+          !a.isDeleted &&
+          a.username.toLowerCase() != updated.username.toLowerCase() &&
+          a.studentCode.toLowerCase() == codeLower,
+    );
+    if (duplicateCode) {
+      return const ActionResult(
+        success: false,
+        message: 'Mã nhân sự / SV bị trùng với tài khoản khác.',
+      );
+    }
+
+    all[idx] = updated;
+    await _saveAccounts(all);
+    return const ActionResult(
+      success: true,
+      message: 'Đã cập nhật thông tin tài khoản.',
+    );
+  }
+
+  Future<ActionResult> setAccountLock({
+    required String targetUsername,
+    required String currentAdminUsername,
+    required bool lock,
+    String? reason,
+  }) async {
+    if (lock &&
+        targetUsername.toLowerCase() == currentAdminUsername.toLowerCase()) {
+      return const ActionResult(
+        success: false,
+        message: 'Không thể tự khóa tài khoản Admin đang đăng nhập.',
+      );
+    }
+
+    final all = await getAllAccounts(includeDeleted: true);
+    final idx = all.indexWhere(
+      (a) => a.username.toLowerCase() == targetUsername.toLowerCase(),
+    );
+    if (idx == -1) {
+      return const ActionResult(
+        success: false,
+        message: 'Không tìm thấy tài khoản.',
+      );
+    }
+
+    all[idx] = lock
+        ? all[idx].copyWith(isLocked: true, lockReason: reason?.trim())
+        : all[idx].copyWith(isLocked: false, clearLockReason: true);
+    await _saveAccounts(all);
+
+    return ActionResult(
+      success: true,
+      message: lock
+          ? 'Đã khóa tài khoản $targetUsername.'
+          : 'Đã mở khóa và xóa trạng thái khóa cho $targetUsername.',
+    );
+  }
+
+  Future<ActionResult> deleteAccountSafely({
+    required String targetUsername,
+    required String currentAdminUsername,
+  }) async {
+    if (targetUsername.toLowerCase() == currentAdminUsername.toLowerCase()) {
+      return const ActionResult(
+        success: false,
+        message: 'Không thể tự xóa tài khoản Admin đang đăng nhập.',
+      );
+    }
+
+    final all = await getAllAccounts(includeDeleted: true);
+    final idx = all.indexWhere(
+      (a) => a.username.toLowerCase() == targetUsername.toLowerCase(),
+    );
+    if (idx == -1) {
+      return const ActionResult(
+        success: false,
+        message: 'Không tìm thấy tài khoản.',
+      );
+    }
+
+    final target = all[idx];
+    if (target.isAdmin) {
+      final activeAdmins =
+          all.where((a) => a.isAdmin && !a.isDeleted && !a.isLocked).length;
+      if (activeAdmins <= 1 && !target.isLocked) {
+        return const ActionResult(
+          success: false,
+          message: 'Phải giữ lại ít nhất 1 tài khoản Admin đang hoạt động.',
+        );
       }
     }
-    return updated;
-  }
 
-  /// Cập nhật mã 4 số (đồng bộ cả hash SHA-256 lẫn mã hiển thị cho Quản lý).
-  Future<UserAccount> updateUserPin({
-    required UserAccount user,
-    required String newPin,
-  }) async {
-    if (!PinAuthService.isValidPinFormat(newPin)) {
-      throw Exception('Mã PIN phải gồm đúng 4 chữ số.');
+    final history = await getAttendanceRecords(username: target.username);
+    if (history.isNotEmpty) {
+      // Xóa mềm để bảo toàn lịch sử chấm công & bảng lương cũ
+      all[idx] = target.copyWith(
+        isDeleted: true,
+        isLocked: true,
+        lockReason: 'Tài khoản đã bị Admin xóa',
+      );
+      await _saveAccounts(all);
+      return ActionResult(
+        success: true,
+        message:
+            'Đã xóa tài khoản ${target.fullName} (giữ lại ${history.length} bản ghi lịch sử để không sai bảng lương).',
+      );
+    } else {
+      all.removeAt(idx);
+      await _saveAccounts(all);
+      return ActionResult(
+        success: true,
+        message: 'Đã xóa vĩnh viễn tài khoản ${target.fullName}.',
+      );
     }
-    final cleanPin = newPin.trim();
-    final updated = user.copyWith(
-      pinHash: PinAuthService.hashPin(user.username, cleanPin),
-      managedPinCode: cleanPin,
-    );
-    return saveUserProfile(updated);
   }
 
-  /// Quản lý tạo lại mã 4 số ngẫu nhiên mới cho tài khoản.
-  Future<UserAccount> regenerateManagedPin(UserAccount user) async {
-    final newPin = generateRandomPin4Digits();
-    return updateUserPin(user: user, newPin: newPin);
+  /// Định danh nhân viên/sinh viên từ chuỗi quét QR hoặc Barcode.
+  Future<UserAccount?> findUserByIdentityCode(String rawCode) async {
+    final trimmed = rawCode.trim();
+    if (trimmed.isEmpty) return null;
+
+    final candidates = <String>{trimmed.toLowerCase()};
+
+    if (trimmed.toUpperCase().startsWith('EMP:')) {
+      final parts = trimmed.split(':');
+      if (parts.length >= 2 && parts[1].trim().isNotEmpty) {
+        candidates.add(parts[1].trim().toLowerCase());
+      }
+    }
+
+    if (trimmed.startsWith('{') && trimmed.endsWith('}')) {
+      try {
+        final map = jsonDecode(trimmed) as Map<String, dynamic>;
+        for (final key in ['studentCode', 'employeeCode', 'code', 'username']) {
+          final val = map[key];
+          if (val is String && val.trim().isNotEmpty) {
+            candidates.add(val.trim().toLowerCase());
+          }
+        }
+      } catch (_) {}
+    }
+
+    final all = await getAllAccounts(includeDeleted: true);
+    for (final acc in all) {
+      final codeLower = acc.studentCode.toLowerCase();
+      final userLower = acc.username.toLowerCase();
+      if (candidates.contains(codeLower) || candidates.contains(userLower)) {
+        return getUserProfile(acc.username);
+      }
+    }
+    return null;
   }
 
-  Future<UserAccount> setUserDualFactor({
-    required UserAccount user,
-    required bool requireDualFactor,
-  }) async {
-    final updated = user.copyWith(requireDualFactor: requireDualFactor);
-    return saveUserProfile(updated);
-  }
+  // ==================== ẢNH KHUÔN MẶT & CHẤM CÔNG ====================
 
   Future<UserAccount> saveUserFacePhoto({
     required UserAccount user,
@@ -475,7 +428,12 @@ class AuthStorageService {
       faceSignature: faceSignature,
     );
 
-    return saveUserProfile(updated);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      '$_keyUserPrefix${user.username}',
+      jsonEncode(updated.toJson()),
+    );
+    return updated;
   }
 
   Future<String> saveCheckInPhoto(String username, File sourceFile) async {
@@ -491,40 +449,27 @@ class AuthStorageService {
     return destPath;
   }
 
-  /// Tự động đề xuất loại chấm công tiếp theo trong ngày:
-  /// Chưa vào hoặc lượt gần nhất là Ra ca → đề xuất Vào ca (`CHECK_IN`);
-  /// Lượt gần nhất trong ngày là Vào ca → đề xuất Ra ca (`CHECK_OUT`).
-  Future<String> getRecommendedCheckType(
-    String username, {
-    DateTime? now,
-  }) async {
-    final targetDay = now ?? DateTime.now();
-    final userRecords = await getAttendanceRecords(username: username);
-    final todayRecords = userRecords.where((r) {
-      return r.timestamp.year == targetDay.year &&
-          r.timestamp.month == targetDay.month &&
-          r.timestamp.day == targetDay.day;
-    }).toList()
-      ..sort((a, b) => a.timestamp.compareTo(b.timestamp));
-
-    if (todayRecords.isEmpty) return AttendanceRecord.checkTypeIn;
-    return todayRecords.last.isCheckIn
-        ? AttendanceRecord.checkTypeOut
-        : AttendanceRecord.checkTypeIn;
-  }
-
   Future<void> addAttendanceRecord(AttendanceRecord record) async {
+    final prefs = await SharedPreferences.getInstance();
     final list = await getAttendanceRecords();
     list.insert(0, record);
-    await saveAttendanceRecords(list);
-  }
-
-  Future<void> saveAttendanceRecords(List<AttendanceRecord> records) async {
-    final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       _keyAttendanceList,
-      jsonEncode(records.map((e) => e.toJson()).toList()),
+      jsonEncode(list.map((e) => e.toJson()).toList()),
     );
+  }
+
+  Future<void> updateAttendanceRecord(AttendanceRecord updated) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = await getAttendanceRecords();
+    final idx = list.indexWhere((r) => r.id == updated.id);
+    if (idx != -1) {
+      list[idx] = updated;
+      await prefs.setString(
+        _keyAttendanceList,
+        jsonEncode(list.map((e) => e.toJson()).toList()),
+      );
+    }
   }
 
   Future<List<AttendanceRecord>> getAttendanceRecords({String? username}) async {
@@ -544,34 +489,149 @@ class AuthStorageService {
     }
   }
 
-  Future<bool> hasCheckedInSession(
+  Future<AttendanceRecord?> findRecordForSession(
     String username,
-    String sessionId, {
-    String? checkType,
-  }) async {
+    String sessionId,
+  ) async {
     final records = await getAttendanceRecords(username: username);
-    return records.any(
-      (r) =>
-          r.sessionId == sessionId &&
-          (checkType == null || r.checkType == checkType),
-    );
+    final match = records.where((r) => r.sessionId == sessionId);
+    return match.isEmpty ? null : match.first;
   }
 
-  Future<AttendanceConfig> getConfig() async {
+  Future<bool> hasCheckedInSession(String username, String sessionId) async {
+    final record = await findRecordForSession(username, sessionId);
+    return record != null && record.hasValidCheckOut;
+  }
+
+  // ==================== KHÓA KỲ CÔNG, ĐƠN CHỈNH SỬA & CẤU HÌNH LƯƠNG ====================
+
+  Future<Set<String>> getLockedPeriods() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_keyAttendanceConfig);
-    if (raw == null) return const AttendanceConfig();
+    final list = prefs.getStringList(_keyLockedPeriods) ?? [];
+    return list.toSet();
+  }
+
+  Future<bool> isPeriodLocked(String periodKey) async {
+    final locked = await getLockedPeriods();
+    if (locked.contains(periodKey)) return true;
+    // Nếu khóa theo tháng (yyyy-MM), mọi ngày trong tháng đó cũng bị khóa
+    if (periodKey.length >= 7 && locked.contains(periodKey.substring(0, 7))) {
+      return true;
+    }
+    return false;
+  }
+
+  Future<void> setPeriodLocked(String periodKey, bool lock) async {
+    final prefs = await SharedPreferences.getInstance();
+    final locked = await getLockedPeriods();
+    if (lock) {
+      locked.add(periodKey);
+    } else {
+      locked.remove(periodKey);
+    }
+    await prefs.setStringList(_keyLockedPeriods, locked.toList());
+  }
+
+  Future<PayrollConfig> getPayrollConfig() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyPayrollConfig);
+    if (raw == null) return const PayrollConfig();
     try {
-      return AttendanceConfig.fromJson(
-        jsonDecode(raw) as Map<String, dynamic>,
-      );
+      return PayrollConfig.fromJson(jsonDecode(raw) as Map<String, dynamic>);
     } catch (_) {
-      return const AttendanceConfig();
+      return const PayrollConfig();
     }
   }
 
-  Future<void> saveConfig(AttendanceConfig config) async {
+  Future<void> savePayrollConfig(PayrollConfig config) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_keyAttendanceConfig, jsonEncode(config.toJson()));
+    await prefs.setString(_keyPayrollConfig, jsonEncode(config.toJson()));
+  }
+
+  Future<List<AttendanceEditRequest>> getEditRequests() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_keyEditRequests);
+    if (raw == null) return [];
+    try {
+      final decoded = jsonDecode(raw) as List<dynamic>;
+      return decoded
+          .map(
+            (e) => AttendanceEditRequest.fromJson(
+              Map<String, dynamic>.from(e as Map),
+            ),
+          )
+          .toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> submitEditRequest(AttendanceEditRequest request) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = await getEditRequests();
+    list.insert(0, request);
+    await prefs.setString(
+      _keyEditRequests,
+      jsonEncode(list.map((e) => e.toJson()).toList()),
+    );
+  }
+
+  Future<ActionResult> reviewEditRequest({
+    required String requestId,
+    required bool approve,
+    String? adminNote,
+  }) async {
+    final prefs = await SharedPreferences.getInstance();
+    final list = await getEditRequests();
+    final idx = list.indexWhere((r) => r.id == requestId);
+    if (idx == -1) {
+      return const ActionResult(
+        success: false,
+        message: 'Không tìm thấy đơn chỉnh sửa.',
+      );
+    }
+
+    final req = list[idx];
+    if (req.status != EditRequestStatus.pending) {
+      return const ActionResult(
+        success: false,
+        message: 'Đơn này đã được xử lý trước đó.',
+      );
+    }
+
+    list[idx] = req.copyWith(
+      status: approve ? EditRequestStatus.approved : EditRequestStatus.rejected,
+      adminNote: adminNote?.trim(),
+      reviewedAt: DateTime.now(),
+    );
+
+    if (approve) {
+      final records = await getAttendanceRecords();
+      final rIdx = records.indexWhere((r) => r.id == req.recordId);
+      if (rIdx != -1) {
+        records[rIdx] = records[rIdx].copyWith(
+          timestamp: req.requestedCheckIn,
+          checkOutTime: req.requestedCheckOut,
+          isManualEdited: true,
+          note: 'Admin duyệt đơn: ${req.reason}',
+        );
+        await prefs.setString(
+          _keyAttendanceList,
+          jsonEncode(records.map((e) => e.toJson()).toList()),
+        );
+      }
+    }
+
+    await prefs.setString(
+      _keyEditRequests,
+      jsonEncode(list.map((e) => e.toJson()).toList()),
+    );
+
+    return ActionResult(
+      success: true,
+      message: approve
+          ? 'Đã duyệt đơn và cập nhật thời gian chấm công!'
+          : 'Đã từ chối đơn chỉnh sửa.',
+    );
   }
 }
