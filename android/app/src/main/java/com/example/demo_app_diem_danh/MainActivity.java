@@ -48,11 +48,18 @@ import io.flutter.plugin.common.MethodChannel;
 
 public class MainActivity extends FlutterActivity {
     private static final String CHANNEL = "com.example.demo_app_diem_danh/device_context";
+    private WifiManager.MulticastLock multicastLock;
 
     @NonNull
     @Override
     public RenderMode getRenderMode() {
         return RenderMode.texture;
+    }
+
+    @Override
+    protected void onDestroy() {
+        releaseMulticastLock();
+        super.onDestroy();
     }
 
     @Override
@@ -66,6 +73,11 @@ public class MainActivity extends FlutterActivity {
                             break;
                         case "getCurrentLocation":
                             getCurrentLocation(result);
+                            break;
+                        case "setMulticastLock":
+                            Boolean enable = call.argument("enable");
+                            setMulticastLock(Boolean.TRUE.equals(enable));
+                            result.success(true);
                             break;
                         case "saveExcelFile":
                             byte[] bytes = call.argument("bytes");
@@ -83,6 +95,35 @@ public class MainActivity extends FlutterActivity {
                             break;
                     }
                 });
+    }
+
+    private void setMulticastLock(boolean enable) {
+        if (enable) {
+            try {
+                WifiManager wm = (WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+                if (wm != null) {
+                    if (multicastLock == null) {
+                        multicastLock = wm.createMulticastLock("diem_danh_lan_discovery");
+                        multicastLock.setReferenceCounted(false);
+                    }
+                    if (!multicastLock.isHeld()) {
+                        multicastLock.acquire();
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+        } else {
+            releaseMulticastLock();
+        }
+    }
+
+    private void releaseMulticastLock() {
+        try {
+            if (multicastLock != null && multicastLock.isHeld()) {
+                multicastLock.release();
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private Map<String, Object> getNetworkInfo() {
@@ -126,21 +167,27 @@ public class MainActivity extends FlutterActivity {
             List<NetworkInterface> interfaces = Collections.list(NetworkInterface.getNetworkInterfaces());
             String fallbackIp = "";
             String fallbackSubnet = "";
+            boolean foundHotspotOrWifiInterface = false;
             for (NetworkInterface nif : interfaces) {
                 if (!nif.isUp() || nif.isLoopback()) continue;
                 String ifaceName = nif.getName() != null ? nif.getName().toLowerCase() : "";
-                boolean isWifiInterface = ifaceName.startsWith("wlan") || ifaceName.startsWith("ap") || ifaceName.startsWith("eth");
+                boolean isWifiOrHotspot = ifaceName.startsWith("wlan")
+                        || ifaceName.startsWith("ap")
+                        || ifaceName.startsWith("swlan")
+                        || ifaceName.startsWith("softap")
+                        || ifaceName.startsWith("eth");
                 for (InterfaceAddress ifAddr : nif.getInterfaceAddresses()) {
                     InetAddress addr = ifAddr.getAddress();
                     if (addr instanceof Inet4Address && !addr.isLoopbackAddress()) {
                         String hostIp = addr.getHostAddress();
                         if (hostIp == null) continue;
                         String computedSubnet = computeSubnet(hostIp, ifAddr.getNetworkPrefixLength());
-                        if (isWifiInterface) {
+                        if (isWifiOrHotspot && isPrivateLanIp(hostIp)) {
                             ipAddress = hostIp;
                             subnet = computedSubnet;
+                            foundHotspotOrWifiInterface = true;
                             break;
-                        } else if (fallbackIp.isEmpty()) {
+                        } else if (fallbackIp.isEmpty() && isPrivateLanIp(hostIp)) {
                             fallbackIp = hostIp;
                             fallbackSubnet = computedSubnet;
                         }
@@ -152,6 +199,13 @@ public class MainActivity extends FlutterActivity {
                 ipAddress = fallbackIp;
                 subnet = fallbackSubnet;
             }
+            // Nếu máy đang phát Wi-Fi Hotspot (ap0/swlan0 có IP LAN 192.168.x.x), vẫn tính là mạng Wi-Fi LAN hợp lệ
+            if (!isWifi && foundHotspotOrWifiInterface && !ipAddress.isEmpty()) {
+                isWifi = true;
+                if (ssid.isEmpty()) {
+                    ssid = "Wi-Fi Hotspot";
+                }
+            }
         } catch (Exception ignored) {
         }
 
@@ -161,6 +215,12 @@ public class MainActivity extends FlutterActivity {
         info.put("ipAddress", ipAddress);
         info.put("subnet", subnet);
         return info;
+    }
+
+    private boolean isPrivateLanIp(String ip) {
+        return ip.startsWith("192.168.")
+                || ip.startsWith("10.")
+                || ip.matches("^172\\.(1[6-9]|2[0-9]|3[0-1])\\..*");
     }
 
     private String computeSubnet(String ipv4, short prefixLength) {

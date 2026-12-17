@@ -278,7 +278,7 @@ class _CheckinTabState extends State<CheckinTab> {
                       style: TextStyle(fontWeight: FontWeight.bold),
                     ),
                     subtitle: const Text(
-                      'Gửi mã 4 số về tài khoản Quản lý (cùng mạng Wi-Fi & trong bán kính ≤ 100m)',
+                      'Gửi yêu cầu mã 4 số về tài khoản Quản lý hoặc nhập mã 4 số do Quản lý cấp',
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.pop(ctx, 'OTP'),
@@ -379,8 +379,6 @@ class _CheckinTabState extends State<CheckinTab> {
       faceMatched: false,
       verificationMethod: 'OTP_4_DIGIT',
       otpCode: otpResult.verifiedCode,
-      distanceMeters: otpResult.distanceMeters,
-      networkName: otpResult.networkName,
     );
     if (!mounted) return;
 
@@ -517,7 +515,7 @@ class _CheckinTabState extends State<CheckinTab> {
                   const SizedBox(height: 8),
                   _stepTile(
                     '3',
-                    'Xác thực: Cách 1 bằng Khuôn mặt, nếu không được chọn Cách 2 nhập mã 4 số từ Quản lý (cùng Wi-Fi & ≤ 100m)',
+                    'Xác thực: Cách 1 bằng Khuôn mặt, nếu không được chọn Cách 2 nhập mã 4 số từ Quản lý',
                   ),
                   const SizedBox(height: 20),
                   FilledButton.icon(

@@ -5,7 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models/otp_request.dart';
 import '../models/user_account.dart';
-import '../services/device_context_service.dart';
+import '../services/auth_storage_service.dart';
 import '../services/otp_verification_service.dart';
 
 class ManagerOtpScreen extends StatefulWidget {
@@ -19,12 +19,9 @@ class ManagerOtpScreen extends StatefulWidget {
 
 class _ManagerOtpScreenState extends State<ManagerOtpScreen> {
   final _otpService = OtpVerificationService.instance;
+  final _storage = AuthStorageService();
 
-  ManagerDeviceContext? _managerContext;
   List<OtpRequest> _requests = [];
-  bool _isRefreshingStation = false;
-  String? _stationError;
-
   StreamSubscription<void>? _dataSub;
   Timer? _tickTimer;
 
@@ -32,9 +29,7 @@ class _ManagerOtpScreenState extends State<ManagerOtpScreen> {
   void initState() {
     super.initState();
     _loadRequests();
-    _startOrRefreshStation();
     _dataSub = _otpService.onDataChanged.listen((_) => _loadRequests());
-    // Cập nhật đồng hồ đếm ngược mỗi giây
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -49,36 +44,76 @@ class _ManagerOtpScreenState extends State<ManagerOtpScreen> {
 
   Future<void> _loadRequests() async {
     final list = await _otpService.getAllOtpRequests();
-    final savedCtx =
-        _otpService.activeManagerContext ??
-        await _otpService.getLocalManagerContext();
     if (!mounted) return;
-    setState(() {
-      _requests = list;
-      _managerContext = savedCtx;
-    });
+    setState(() => _requests = list);
   }
 
-  Future<void> _startOrRefreshStation() async {
-    setState(() {
-      _isRefreshingStation = true;
-      _stationError = null;
-    });
+  Future<void> _openCreateCodeDialog() async {
+    final accounts = await _storage.getAllAccounts();
+    if (!mounted) return;
 
-    try {
-      final ctx = await _otpService.startOrRefreshManagerStation(widget.manager);
-      if (!mounted) return;
-      setState(() {
-        _managerContext = ctx;
-      });
-    } on DeviceContextException catch (e) {
-      if (!mounted) return;
-      setState(() => _stationError = e.message);
-    } catch (e) {
-      if (!mounted) return;
-      setState(() => _stationError = 'Không thể cập nhật vị trí/Wi-Fi: $e');
-    } finally {
-      if (mounted) setState(() => _isRefreshingStation = false);
+    UserAccount? selectedUser; // null = tạo mã chung cho mọi nhân viên/sinh viên
+
+    final created = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('Tạo mã 4 số điểm danh'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Chọn nhân viên/sinh viên cần cấp mã (hoặc để mặc định tạo mã chung):',
+                style: TextStyle(fontSize: 13),
+              ),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<UserAccount?>(
+                initialValue: selectedUser,
+                decoration: const InputDecoration(
+                  labelText: 'Đối tượng áp dụng',
+                  border: OutlineInputBorder(),
+                ),
+                items: [
+                  const DropdownMenuItem<UserAccount?>(
+                    value: null,
+                    child: Text('Tất cả nhân viên / sinh viên (Mã chung)'),
+                  ),
+                  ...accounts.map(
+                    (a) => DropdownMenuItem<UserAccount?>(
+                      value: a,
+                      child: Text('${a.fullName} (${a.studentCode})'),
+                    ),
+                  ),
+                ],
+                onChanged: (val) => setDialogState(() => selectedUser = val),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Hủy'),
+            ),
+            FilledButton.icon(
+              onPressed: () async {
+                await _otpService.createCodeByManager(
+                  targetUser: selectedUser,
+                  sessionTitle: 'Mã 4 số do ${widget.manager.fullName} cấp',
+                );
+                if (!ctx.mounted) return;
+                Navigator.pop(ctx, true);
+              },
+              icon: const Icon(Icons.pin),
+              label: const Text('Tạo mã 4 số'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (created == true) {
+      await _loadRequests();
     }
   }
 
@@ -94,139 +129,65 @@ class _ManagerOtpScreenState extends State<ManagerOtpScreen> {
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
     final timeFormat = DateFormat('HH:mm:ss dd/MM');
-    final stationOn = _otpService.isManagerStationRunning;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Mã 4 số xác thực (Quản lý)'),
+        title: const Text('Mã 4 số điểm danh'),
         actions: [
           IconButton(
-            tooltip: 'Làm mới danh sách & GPS/Wi-Fi',
+            tooltip: 'Làm mới danh sách',
             icon: const Icon(Icons.refresh),
-            onPressed: () {
-              _loadRequests();
-              _startOrRefreshStation();
-            },
+            onPressed: _loadRequests,
           ),
         ],
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          // Thẻ trạng thái Trạm Quản lý (Wi-Fi + GPS + IP LAN)
           Card(
             elevation: 0,
             color: colorScheme.primaryContainer.withValues(alpha: 0.45),
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(18),
-              side: BorderSide(
-                color: colorScheme.primary.withValues(alpha: 0.25),
-              ),
             ),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Row(
-                    children: [
-                      Icon(
-                        stationOn
-                            ? Icons.podcasts_rounded
-                            : Icons.portable_wifi_off_rounded,
-                        color: stationOn ? Colors.green : Colors.orange,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          stationOn
-                              ? 'Trạm nhận mã 4 số ĐANG HOẠT ĐỘNG'
-                              : 'Trạm nhận mã chưa bật',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                          ),
-                        ),
-                      ),
-                      if (_isRefreshingStation)
-                        const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                    ],
+                  const Text(
+                    'Cấp mã 4 số xác thực điểm danh',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                   ),
-                  const SizedBox(height: 10),
-                  if (_managerContext != null) ...[
-                    _metaLine(
-                      Icons.wifi,
-                      'Mạng Wi-Fi: ${_managerContext!.network.displayName}',
+                  const SizedBox(height: 6),
+                  Text(
+                    'Quản lý có thể tạo nhanh mã 4 số tại đây hoặc xem các mã 4 số mà công nhân/sinh viên vừa yêu cầu (hiệu lực 3 phút).',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: colorScheme.onSurfaceVariant,
                     ),
-                    const SizedBox(height: 4),
-                    _metaLine(
-                      Icons.lan_outlined,
-                      'Địa chỉ IP LAN: ${_managerContext!.network.ipAddress.isEmpty ? "Chưa có IP" : "${_managerContext!.network.ipAddress}:${_managerContext!.port}"}',
-                    ),
-                    const SizedBox(height: 4),
-                    _metaLine(
-                      Icons.location_on_outlined,
-                      'GPS Quản lý: ${_managerContext!.location.displayCoordinates} (Phạm vi ≤ 100m)',
-                    ),
-                    const SizedBox(height: 4),
-                    _metaLine(
-                      Icons.schedule,
-                      'Cập nhật lúc: ${timeFormat.format(_managerContext!.updatedAt)}',
-                    ),
-                  ] else
-                    const Text(
-                      'Chưa có thông tin Wi-Fi & GPS của Quản lý. Bấm nút bên dưới để kích hoạt.',
-                    ),
-                  if (_stationError != null) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      _stationError!,
-                      style: TextStyle(
-                        color: colorScheme.error,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 13,
-                      ),
-                    ),
-                  ],
+                  ),
                   const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          onPressed: _isRefreshingStation
-                              ? null
-                              : _startOrRefreshStation,
-                          icon: const Icon(Icons.my_location, size: 18),
-                          label: const Text('Cập nhật vị trí & Wi-Fi'),
-                        ),
-                      ),
-                    ],
+                  FilledButton.icon(
+                    onPressed: _openCreateCodeDialog,
+                    icon: const Icon(Icons.add_circle_outline),
+                    label: const Text('Tạo mã 4 số mới'),
+                    style: FilledButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 14),
+                    ),
                   ),
                 ],
               ),
             ),
           ),
-
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           Text(
-            'Danh sách mã 4 số công nhân / sinh viên yêu cầu',
+            'Danh sách mã 4 số (${_requests.length})',
             style: Theme.of(context).textTheme.titleMedium?.copyWith(
                   fontWeight: FontWeight.bold,
                 ),
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Khi công nhân/sinh viên đến gặp bạn trong phạm vi 100m và cùng mạng Wi-Fi, hãy đọc mã 4 số dưới đây để họ nhập vào máy điểm danh.',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  color: colorScheme.onSurfaceVariant,
-                ),
-          ),
-          const SizedBox(height: 12),
-
+          const SizedBox(height: 10),
           if (_requests.isEmpty)
             Card(
               elevation: 0,
@@ -242,9 +203,10 @@ class _ManagerOtpScreenState extends State<ManagerOtpScreen> {
                     Icon(Icons.pin_outlined, size: 52, color: Colors.grey),
                     SizedBox(height: 10),
                     Text(
-                      'Chưa có yêu cầu mã 4 số nào.',
+                      'Chưa có mã 4 số nào. Bấm "Tạo mã 4 số mới" để cấp mã.',
+                      textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: 15,
+                        fontSize: 14,
                         color: Colors.grey,
                         fontWeight: FontWeight.w500,
                       ),
@@ -276,7 +238,7 @@ class _ManagerOtpScreenState extends State<ManagerOtpScreen> {
       case OtpRequestStatus.pending:
         badgeBg = Colors.orange.withValues(alpha: 0.15);
         badgeFg = Colors.orange.shade800;
-        badgeText = 'Đang chờ • ${_formatRemaining(req.expiresAt)}';
+        badgeText = 'Còn hạn • ${_formatRemaining(req.expiresAt)}';
         break;
       case OtpRequestStatus.verified:
         badgeBg = Colors.green.withValues(alpha: 0.15);
@@ -322,7 +284,7 @@ class _ManagerOtpScreenState extends State<ManagerOtpScreen> {
                       ),
                       const SizedBox(height: 2),
                       Text(
-                        'Tài khoản: @${req.username} • ${req.sessionTitle}',
+                        req.sessionTitle,
                         style: TextStyle(
                           color: colorScheme.onSurfaceVariant,
                           fontSize: 12,
@@ -367,7 +329,7 @@ class _ManagerOtpScreenState extends State<ManagerOtpScreen> {
                 req.code.split('').join('  '),
                 textAlign: TextAlign.center,
                 style: TextStyle(
-                  fontSize: 30,
+                  fontSize: 32,
                   fontWeight: FontWeight.w900,
                   letterSpacing: 4,
                   color: isPending
@@ -376,45 +338,14 @@ class _ManagerOtpScreenState extends State<ManagerOtpScreen> {
                 ),
               ),
             ),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 12,
-              runSpacing: 4,
-              children: [
-                Text(
-                  'Yêu cầu: ${timeFormat.format(req.createdAt)}',
-                  style: const TextStyle(fontSize: 12, color: Colors.black54),
-                ),
-                if (req.distanceMeters != null)
-                  Text(
-                    'Khoảng cách: ${req.distanceMeters!.toStringAsFixed(1)} m',
-                    style: const TextStyle(fontSize: 12, color: Colors.black54),
-                  ),
-                if (req.requesterNetwork != null)
-                  Text(
-                    'Mạng: ${req.requesterNetwork}',
-                    style: const TextStyle(fontSize: 12, color: Colors.black54),
-                  ),
-              ],
+            const SizedBox(height: 8),
+            Text(
+              'Tạo lúc: ${timeFormat.format(req.createdAt)}',
+              style: const TextStyle(fontSize: 12, color: Colors.black54),
             ),
           ],
         ),
       ),
-    );
-  }
-
-  Widget _metaLine(IconData icon, String text) {
-    return Row(
-      children: [
-        Icon(icon, size: 16, color: Colors.black54),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            text,
-            style: const TextStyle(fontSize: 13),
-          ),
-        ),
-      ],
     );
   }
 }

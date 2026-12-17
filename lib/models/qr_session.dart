@@ -8,6 +8,8 @@ class QrSession {
   final String createdBy;
   final DateTime createdAt;
   final DateTime expiresAt;
+  final String? managerIp;
+  final int? managerPort;
 
   const QrSession({
     required this.sessionId,
@@ -15,18 +17,22 @@ class QrSession {
     required this.createdBy,
     required this.createdAt,
     required this.expiresAt,
+    this.managerIp,
+    this.managerPort,
   });
 
   bool get isExpired => DateTime.now().isAfter(expiresAt);
 
   String toQrPayload() {
-    final map = {
+    final map = <String, dynamic>{
       'app': appPrefix,
       'sid': sessionId,
       'title': title,
       'by': createdBy,
       'iat': createdAt.millisecondsSinceEpoch,
       'exp': expiresAt.millisecondsSinceEpoch,
+      if (managerIp != null && managerIp!.isNotEmpty) 'mip': managerIp,
+      if (managerPort != null) 'mp': managerPort,
     };
     return '$appPrefix:${base64UrlEncode(utf8.encode(jsonEncode(map)))}';
   }
@@ -45,6 +51,8 @@ class QrSession {
         createdBy: map['by'] as String? ?? 'system',
         createdAt: DateTime.fromMillisecondsSinceEpoch(map['iat'] as int),
         expiresAt: DateTime.fromMillisecondsSinceEpoch(map['exp'] as int),
+        managerIp: map['mip'] as String?,
+        managerPort: (map['mp'] as num?)?.toInt(),
       );
     } catch (_) {
       return null;

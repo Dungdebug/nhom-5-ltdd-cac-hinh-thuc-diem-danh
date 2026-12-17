@@ -30,6 +30,12 @@ class DeviceContextService {
 
   static const double maxAllowedDistanceMeters = 100.0;
 
+  Future<void> setMulticastLock(bool enable) async {
+    try {
+      await _channel.invokeMethod('setMulticastLock', {'enable': enable});
+    } catch (_) {}
+  }
+
   Future<bool> ensureLocationPermission() async {
     var status = await Permission.locationWhenInUse.status;
     if (!status.isGranted) {
@@ -124,15 +130,20 @@ class DeviceContextService {
       return false;
     }
 
-    // Nếu cả 2 đều đọc được tên Wi-Fi (SSID) thì phải trùng khớp
-    if (studentNet.ssid.isNotEmpty &&
-        managerNet.ssid.isNotEmpty &&
+    // Nếu cả 2 đều đọc được tên Wi-Fi (SSID) thật (không phải Hotspot placeholder) thì phải trùng khớp
+    final studentHasRealSsid =
+        studentNet.ssid.isNotEmpty && studentNet.ssid != 'Wi-Fi Hotspot';
+    final managerHasRealSsid =
+        managerNet.ssid.isNotEmpty && managerNet.ssid != 'Wi-Fi Hotspot';
+    if (studentHasRealSsid &&
+        managerHasRealSsid &&
         studentNet.ssid.toLowerCase() != managerNet.ssid.toLowerCase()) {
       return false;
     }
 
-    // Ít nhất phải khớp được SSID, BSSID hoặc subnet
-    final matchedSsid = studentNet.ssid.isNotEmpty &&
+    // Ít nhất phải khớp được SSID, BSSID hoặc subnet LAN
+    final matchedSsid = studentHasRealSsid &&
+        managerHasRealSsid &&
         studentNet.ssid.toLowerCase() == managerNet.ssid.toLowerCase();
     final matchedBssid = studentNet.bssid.isNotEmpty &&
         studentNet.bssid == managerNet.bssid;
