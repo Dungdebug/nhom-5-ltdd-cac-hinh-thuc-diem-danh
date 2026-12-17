@@ -1,9 +1,7 @@
 import 'dart:async';
 
-import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../models/otp_request.dart';
 import '../models/user_account.dart';
 import '../services/auth_storage_service.dart';
 import '../services/otp_verification_service.dart';
@@ -20,16 +18,16 @@ class ManagerOtpScreen extends StatefulWidget {
 class _ManagerOtpScreenState extends State<ManagerOtpScreen> {
   final _otpService = OtpVerificationService.instance;
   final _storage = AuthStorageService();
+  final _searchController = TextEditingController();
 
-  List<OtpRequest> _requests = [];
-  StreamSubscription<void>? _dataSub;
+  List<UserAccount> _accounts = [];
   Timer? _tickTimer;
 
   @override
   void initState() {
     super.initState();
-    _loadRequests();
-    _dataSub = _otpService.onDataChanged.listen((_) => _loadRequests());
+    _loadAccounts();
+    // Cập nhật đồng hồ đếm ngược và tự xoay mã mới khi hết chu kỳ 3 phút
     _tickTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -37,314 +35,245 @@ class _ManagerOtpScreenState extends State<ManagerOtpScreen> {
 
   @override
   void dispose() {
-    _dataSub?.cancel();
     _tickTimer?.cancel();
+    _searchController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadRequests() async {
-    final list = await _otpService.getAllOtpRequests();
+  Future<void> _loadAccounts() async {
+    final all = await _storage.getAllAccounts();
     if (!mounted) return;
-    setState(() => _requests = list);
+    setState(() {
+      // Ưu tiên hiển thị Công nhân / Sinh viên lên đầu danh sách
+      _accounts = all.where((a) => !a.isLocked && !a.isDeleted).toList()
+        ..sort((a, b) {
+          final aRank = (!a.isAdmin && !a.isManager) ? 0 : 1;
+          final bRank = (!b.isAdmin && !b.isManager) ? 0 : 1;
+          if (aRank != bRank) return aRank.compareTo(bRank);
+          return a.studentCode.compareTo(b.studentCode);
+        });
+    });
   }
 
-  Future<void> _openCreateCodeDialog() async {
-    final accounts = await _storage.getAllAccounts();
-    if (!mounted) return;
-
-    UserAccount? selectedUser; // null = tạo mã chung cho mọi nhân viên/sinh viên
-
-    final created = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Tạo mã 4 số điểm danh'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text(
-                'Chọn nhân viên/sinh viên cần cấp mã (hoặc để mặc định tạo mã chung):',
-                style: TextStyle(fontSize: 13),
-              ),
-              const SizedBox(height: 12),
-              DropdownButtonFormField<UserAccount?>(
-                initialValue: selectedUser,
-                decoration: const InputDecoration(
-                  labelText: 'Đối tượng áp dụng',
-                  border: OutlineInputBorder(),
-                ),
-                items: [
-                  const DropdownMenuItem<UserAccount?>(
-                    value: null,
-                    child: Text('Tất cả nhân viên / sinh viên (Mã chung)'),
-                  ),
-                  ...accounts.map(
-                    (a) => DropdownMenuItem<UserAccount?>(
-                      value: a,
-                      child: Text('${a.fullName} (${a.studentCode})'),
-                    ),
-                  ),
-                ],
-                onChanged: (val) => setDialogState(() => selectedUser = val),
-              ),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Hủy'),
-            ),
-            FilledButton.icon(
-              onPressed: () async {
-                await _otpService.createCodeByManager(
-                  targetUser: selectedUser,
-                  sessionTitle: 'Mã 4 số do ${widget.manager.fullName} cấp',
-                );
-                if (!ctx.mounted) return;
-                Navigator.pop(ctx, true);
-              },
-              icon: const Icon(Icons.pin),
-              label: const Text('Tạo mã 4 số'),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    if (created == true) {
-      await _loadRequests();
-    }
-  }
-
-  String _formatRemaining(DateTime expiresAt) {
-    final diff = expiresAt.difference(DateTime.now());
-    if (diff.isNegative || diff.inSeconds <= 0) return '00:00';
-    final m = diff.inMinutes.remainder(60).toString().padLeft(2, '0');
-    final s = diff.inSeconds.remainder(60).toString().padLeft(2, '0');
+  String _formatRemaining(Duration d) {
+    final m = d.inMinutes.remainder(60).toString().padLeft(2, '0');
+    final s = d.inSeconds.remainder(60).toString().padLeft(2, '0');
     return '$m:$s';
   }
 
   @override
   Widget build(BuildContext context) {
     final colorScheme = Theme.of(context).colorScheme;
-    final timeFormat = DateFormat('HH:mm:ss dd/MM');
+    final remaining = _otpService.currentSlotRemaining();
+    final progress = (remaining.inSeconds / 180.0).clamp(0.0, 1.0);
+
+    final query = _searchController.text.trim().toLowerCase();
+    final filtered = _accounts.where((acc) {
+      if (query.isEmpty) return true;
+      return acc.fullName.toLowerCase().contains(query) ||
+          acc.username.toLowerCase().contains(query) ||
+          acc.studentCode.toLowerCase().contains(query);
+    }).toList();
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Mã 4 số điểm danh'),
+        title: const Text('Mã 4 số điểm danh (Quản lý)'),
         actions: [
           IconButton(
-            tooltip: 'Làm mới danh sách',
+            tooltip: 'Tải lại danh sách tài khoản',
             icon: const Icon(Icons.refresh),
-            onPressed: _loadRequests,
+            onPressed: _loadAccounts,
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
+      body: Column(
         children: [
-          Card(
-            elevation: 0,
-            color: colorScheme.primaryContainer.withValues(alpha: 0.45),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(18),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    'Cấp mã 4 số xác thực điểm danh',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Quản lý có thể tạo nhanh mã 4 số tại đây hoặc xem các mã 4 số mà công nhân/sinh viên vừa yêu cầu (hiệu lực 3 phút).',
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  FilledButton.icon(
-                    onPressed: _openCreateCodeDialog,
-                    icon: const Icon(Icons.add_circle_outline),
-                    label: const Text('Tạo mã 4 số mới'),
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            'Danh sách mã 4 số (${_requests.length})',
-            style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.bold,
-                ),
-          ),
-          const SizedBox(height: 10),
-          if (_requests.isEmpty)
-            Card(
+          // Banner đồng hồ đếm ngược Smart OTP đồng bộ trên mọi điện thoại
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: Card(
               elevation: 0,
-              color: colorScheme.surfaceContainerLow,
+              color: colorScheme.primaryContainer.withValues(alpha: 0.5),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
-                side: BorderSide(color: colorScheme.outlineVariant),
               ),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(vertical: 36, horizontal: 20),
+              child: Padding(
+                padding: const EdgeInsets.all(14),
                 child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.pin_outlined, size: 52, color: Colors.grey),
-                    SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Icon(Icons.sync_lock, color: colorScheme.primary),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Smart OTP 4 số riêng từng tài khoản',
+                            style: TextStyle(
+                              fontWeight: FontWeight.bold,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colorScheme.primary,
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          child: Text(
+                            _formatRemaining(remaining),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 13,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
                     Text(
-                      'Chưa có mã 4 số nào. Bấm "Tạo mã 4 số mới" để cấp mã.',
-                      textAlign: TextAlign.center,
+                      'Mỗi công nhân/sinh viên có mã 4 số riêng, tự động đồng bộ trên mọi điện thoại (kể cả khác mạng 4G/Wi-Fi) và đổi mới sau mỗi 3 phút.',
                       style: TextStyle(
-                        fontSize: 14,
-                        color: Colors.grey,
-                        fontWeight: FontWeight.w500,
+                        fontSize: 12,
+                        color: colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(4),
+                      child: LinearProgressIndicator(
+                        value: progress,
+                        minHeight: 6,
                       ),
                     ),
                   ],
                 ),
               ),
-            )
-          else
-            ..._requests.map((req) => _buildOtpCard(context, req, timeFormat)),
-        ],
-      ),
-    );
-  }
+            ),
+          ),
 
-  Widget _buildOtpCard(
-    BuildContext context,
-    OtpRequest req,
-    DateFormat timeFormat,
-  ) {
-    final colorScheme = Theme.of(context).colorScheme;
-    final status = req.effectiveStatus;
-
-    final Color badgeBg;
-    final Color badgeFg;
-    final String badgeText;
-
-    switch (status) {
-      case OtpRequestStatus.pending:
-        badgeBg = Colors.orange.withValues(alpha: 0.15);
-        badgeFg = Colors.orange.shade800;
-        badgeText = 'Còn hạn • ${_formatRemaining(req.expiresAt)}';
-        break;
-      case OtpRequestStatus.verified:
-        badgeBg = Colors.green.withValues(alpha: 0.15);
-        badgeFg = Colors.green.shade800;
-        badgeText = 'Đã điểm danh';
-        break;
-      case OtpRequestStatus.expired:
-        badgeBg = Colors.grey.withValues(alpha: 0.2);
-        badgeFg = Colors.grey.shade700;
-        badgeText = 'Hết hạn';
-        break;
-    }
-
-    final isPending = status == OtpRequestStatus.pending;
-
-    return Card(
-      margin: const EdgeInsets.only(bottom: 12),
-      elevation: isPending ? 2 : 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: isPending ? colorScheme.primary : colorScheme.outlineVariant,
-          width: isPending ? 1.5 : 1,
-        ),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        '${req.fullName} (${req.studentCode})',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 15,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        req.sessionTitle,
-                        style: TextStyle(
-                          color: colorScheme.onSurfaceVariant,
-                          fontSize: 12,
-                        ),
-                      ),
-                    ],
-                  ),
+          // Ô tìm kiếm nhanh nhân viên / sinh viên đứng trước mặt Quản lý
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            child: TextField(
+              controller: _searchController,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                isDense: true,
+                hintText: 'Tìm nhanh theo tên, mã NV/SV hoặc tài khoản (VD: sv001)...',
+                prefixIcon: const Icon(Icons.search),
+                suffixIcon: query.isNotEmpty
+                    ? IconButton(
+                        icon: const Icon(Icons.clear),
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() {});
+                        },
+                      )
+                    : null,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
                 ),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: badgeBg,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Text(
-                    badgeText,
-                    style: TextStyle(
-                      color: badgeFg,
-                      fontWeight: FontWeight.bold,
-                      fontSize: 12,
+              ),
+            ),
+          ),
+
+          // Danh sách mã 4 số hiện tại của từng tài khoản định danh
+          Expanded(
+            child: filtered.isEmpty
+                ? const Center(
+                    child: Text(
+                      'Không tìm thấy tài khoản nào.',
+                      style: TextStyle(color: Colors.grey),
                     ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+                    itemCount: filtered.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 10),
+                    itemBuilder: (context, index) {
+                      final acc = filtered[index];
+                      final smart = _otpService.getCurrentSmartOtp(acc);
+
+                      return Card(
+                        elevation: 1,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(16),
+                          side: BorderSide(color: colorScheme.outlineVariant),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      acc.fullName,
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 15,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      '${acc.studentCode} • @${acc.username}',
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: colorScheme.primary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      acc.role,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: colorScheme.onSurfaceVariant,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 12),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colorScheme.primaryContainer
+                                      .withValues(alpha: 0.7),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: colorScheme.primary
+                                        .withValues(alpha: 0.4),
+                                  ),
+                                ),
+                                child: Text(
+                                  smart.code.split('').join(' '),
+                                  style: TextStyle(
+                                    fontSize: 26,
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: 2,
+                                    color: colorScheme.primary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              decoration: BoxDecoration(
-                color: isPending
-                    ? colorScheme.primaryContainer.withValues(alpha: 0.55)
-                    : colorScheme.surfaceContainerHighest.withValues(
-                        alpha: 0.45,
-                      ),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                req.code.split('').join('  '),
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.w900,
-                  letterSpacing: 4,
-                  color: isPending
-                      ? colorScheme.primary
-                      : colorScheme.onSurfaceVariant,
-                ),
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Tạo lúc: ${timeFormat.format(req.createdAt)}',
-              style: const TextStyle(fontSize: 12, color: Colors.black54),
-            ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
