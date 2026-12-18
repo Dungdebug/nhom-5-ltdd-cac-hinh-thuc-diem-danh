@@ -11,6 +11,8 @@ Cách 2:
 - **Xác thực dự phòng bằng Smart OTP 4 số (TOTP)**: Đồng bộ tự động giữa các thiết bị theo chu kỳ **3 phút**, hoạt động ngay cả khi khác mạng Wi-Fi/4G hoặc offline.
 - **Tính công, tính lương & Xuất file Excel (`.xlsx`)**: Tự động xuất báo cáo gồm 2 sheet (`Thong_ke_luong` và `Chi_tiet_cham_cong`) và hỗ trợ chia sẻ trực tiếp.
 
+> **Video Demo ứng dụng (YouTube):** Bạn có thể xem trực tiếp video hướng dẫn và demo đầy đủ các chức năng của ứng dụng tại đây: [Xem Video Demo trên YouTube](https://youtu.be/awnRtlvBGBs) (`https://youtu.be/awnRtlvBGBs`)
+
 ---
 
 ## 2. Yêu cầu môi trường trước khi cài đặt

@@ -5,7 +5,7 @@
 ## Tài liệu & Đính kèm
 
 - **Hướng dẫn cài đặt, chạy và sử dụng chi tiết:** [HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md)
-- **Video demo ứng dụng:** [Demo_N5.mp4](./Demo_N5.mp4)
+- **Video demo ứng dụng (YouTube):** [Xem trên YouTube](https://youtu.be/awnRtlvBGBs) (hoặc xem file offline [Demo_N5.mp4](./Demo_N5.mp4))
 - **Slide báo cáo:** [Nhóm 5-LTDĐ- Các hình thức điểm danh.pptx](./Nh%C3%B3m%205-LTD%C4%90-%20C%C3%A1c%20h%C3%ACnh%20th%E1%BB%A9c%20%C4%91i%E1%BB%83m%20danh.pptx)
 
 ## Cài đặt nhanh
