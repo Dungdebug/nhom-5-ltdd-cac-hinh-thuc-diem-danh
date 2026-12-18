@@ -1,17 +1,20 @@
-# demo_app_diem_danh
+# Nhóm 5 - LTDĐ - Các hình thức điểm danh
 
-A new Flutter project.
+Ứng dụng di động **Điểm Danh QR & Face** (Flutter / Android) hỗ trợ chấm công bằng **QR/Barcode**, **Nhận diện khuôn mặt (Google ML Kit + MobileFaceNet TFLite)**, **Smart OTP 4 số (TOTP 3 phút)**, quản trị tài khoản, tính công/lương và xuất báo cáo **Excel (`.xlsx`)**.
 
-## Getting Started
+## Tài liệu & Đính kèm
 
-This project is a starting point for a Flutter application.
+- **Hướng dẫn cài đặt, chạy và sử dụng chi tiết:** [HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md)
+- **Video demo ứng dụng:** [Demo_N5.mp4](./Demo_N5.mp4)
+- **Slide báo cáo:** [Nhóm 5-LTDĐ- Các hình thức điểm danh.pptx](./Nh%C3%B3m%205-LTD%C4%90-%20C%C3%A1c%20h%C3%ACnh%20th%E1%BB%A9c%20%C4%91i%E1%BB%83m%20danh.pptx)
 
-A few resources to get you started if this is your first Flutter project:
+## Cài đặt nhanh
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```bash
+git clone https://github.com/Dungdebug/nhom-5-ltdd-cac-hinh-thuc-diem-danh.git
+cd nhom-5-ltdd-cac-hinh-thuc-diem-danh
+flutter pub get
+flutter run --release
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+Xem hướng dẫn đầy đủ về yêu cầu môi trường, tài khoản dùng thử và quy trình sử dụng theo từng vai trò (Công nhân/Sinh viên, Quản lý, Admin) tại [HUONG_DAN_SU_DUNG.md](./HUONG_DAN_SU_DUNG.md).

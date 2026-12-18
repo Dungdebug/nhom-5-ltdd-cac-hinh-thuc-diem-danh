@@ -35,14 +35,9 @@ Cách 2:
 Mở Terminal / PowerShell và chạy lệnh:
 
 ```bash
-git clone https://github.com/thekiett11-TT/Du-an-nhom-5-lap-trinh-di-dong.git
-cd Du-an-nhom-5-lap-trinh-di-dong
+git clone https://github.com/Dungdebug/nhom-5-ltdd-cac-hinh-thuc-diem-danh.git
+cd nhom-5-ltdd-cac-hinh-thuc-diem-danh
 ```
-
-> **Lưu ý về nhánh (branch):** Nếu muốn sử dụng phiên bản mới nhất ở nhánh `Dung-thay-doi`, chạy thêm lệnh:
-> ```bash
-> git checkout Dung-thay-doi
-> ```
 
 ### Bước 2: Kiểm tra môi trường Flutter
 
